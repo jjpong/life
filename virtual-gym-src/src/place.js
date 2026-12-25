@@ -2,12 +2,12 @@
 import { DIM, movePose } from './moves.js';
 import { kindOf } from './count.js';
 const { L1, L2, SH, SW, THIGH, SHIN } = DIM;
-const LEG = { yaw: 0.75, w: '斜前方', at: '放在斜前方，跟腰差不多高，離你 2.5 公尺左右', see: '從頭到腳都要入鏡，蹲下去也一樣', hold: '直放', y: 1 };
+const LEG = { yaw: 0.75, w: '斜前方', at: '放在斜前方，跟腰差不多高，離你 2 到 2.5 公尺', see: '全身入鏡最準。空間不夠就拍上半身，但蹲到最低時肩膀也要看得到', hold: '直放', y: 1 };
 const G = {
-  squat: LEG, dead: { ...LEG, see: '從頭到腳都要入鏡，彎下去也一樣' }, rdl: { ...LEG, see: '從頭到腳都要入鏡，彎下去也一樣' },
+  squat: LEG, dead: { ...LEG, see: '全身入鏡最準。空間不夠就拍上半身，但彎到最低時肩膀也要看得到' }, rdl: { ...LEG, see: '全身入鏡最準。空間不夠就拍上半身，但彎到最低時肩膀也要看得到' },
   push: { yaw: 1.57, w: '正側面', at: '放在正側面的矮凳或地上，離你 2 公尺左右', see: '頭、手和腳都要入鏡', hold: '橫放', y: 0.4 },
   bench: { yaw: 1.05, w: '側面偏腳那邊', at: '放在側面偏腳的那一邊，比椅面高一點，離你 2 公尺左右', see: '頭到膝蓋，還有手伸直的位置都要入鏡', hold: '橫放', y: 0.8 },
-  press: { yaw: 0, w: '正前方', at: '放在正前方，跟胸口差不多高，離你 2.5 公尺左右', see: '手舉到最高也要入鏡，下面拍到腰就好', hold: '直放', y: 1.3 },
+  press: { yaw: 0, w: '正前方', at: '放在正前方，跟胸口差不多高，離你 1.5 到 2 公尺', see: '手舉到最高也要入鏡，下面拍到腰就好', hold: '直放', y: 1.3 },
   pull: { yaw: 0, w: '正前方或正後方', at: '放在正前方或正後方，跟胸口差不多高，離你 2.5 公尺左右', see: '單槓到腰都要入鏡', hold: '直放', y: 1.5 },
 };
 export const placeText = (m) => { const g = G[kindOf(m)]; return `鏡頭${g.at}。${g.see}`; };
@@ -29,5 +29,5 @@ export function placeHelp(m) {
   const man = lie ? `<rect class="bd" x="${cx - 9}" y="${cy - 34}" width="18" height="68" rx="9"/><circle class="hd" cx="${cx}" cy="${cy + lie * 41}" r="9"/>` : `<rect class="bd" x="${cx - 20}" y="${cy - 8}" width="40" height="16" rx="8"/><circle class="hd" cx="${cx}" cy="${cy}" r="9"/><path class="ar" d="M${cx - 5} ${cy + 13} L${cx} ${cy + 20} L${cx + 5} ${cy + 13}"/>`;
   const top = `<svg viewBox="0 0 180 124" role="img" aria-label="鏡頭放在${g.w}">${one(px, py, deg)}${man}</svg>`;
   return `<div class="figs"><figure>${top}<figcaption>從上看：放${g.w}</figcaption></figure><figure>${see}<figcaption>畫面要像這樣</figcaption></figure></div>
-    <ul><li>手機${g.hold}，架穩，不要拿在手上。</li><li>光從鏡頭那一側照過來，不要背對窗戶。</li><li>畫面裡只留你一個人，衣服顏色跟背景分得開。</li><li>骨架線變綠就是看得清楚。黃線就照畫面上的字調整。</li></ul>`;
+    <ul><li>手機${g.hold}，架穩，不要拿在手上。</li><li>光從鏡頭那一側照過來，不要背對窗戶。</li><li>畫面裡只留你一個人，衣服顏色跟背景分得開。</li><li>用筆電就把螢幕往後仰或往前壓，調到最低和最高的動作都入鏡。</li><li>骨架線變綠就是看得清楚。黃線就照畫面上的字調整。</li></ul>`;
 }

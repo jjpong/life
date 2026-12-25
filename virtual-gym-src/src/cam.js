@@ -9,7 +9,7 @@ export class Cam {
     if (this.state === 'on' || this.state === 'load') return; const run = this.run = (this.run || 0) + 1; this.set('load', '開啟攝影機');
     try {
       if (!navigator.mediaDevices?.getUserMedia) throw Object.assign(new Error(), { name: 'Unsupported' });
-      const st = await navigator.mediaDevices.getUserMedia({ audio: false, video: { width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 30 }, facingMode: 'user' } });
+      const st = await navigator.mediaDevices.getUserMedia({ audio: false, video: { ...(matchMedia('(pointer:coarse)').matches ? { width: { ideal: 640 }, height: { ideal: 480 } } : { width: { ideal: 1280 }, height: { ideal: 720 } }), frameRate: { ideal: 30 }, facingMode: 'user' } });
       if (run !== this.run) return st.getTracks().forEach((t) => t.stop());
       this.st = st; const track = st.getVideoTracks()[0]; track.addEventListener('ended', () => run === this.run && this.fail('攝影機中斷了')); this.video.srcObject = st; this.video.play().catch(() => {});
       this.set('load', '載入辨識功能，第一次約 9 MB'); await this.worker(); if (run !== this.run) return; this.set('on');
@@ -27,10 +27,10 @@ export class Cam {
     while (run === this.run && this.state === 'on') { if (!this.busy && this.video.readyState >= 2) { this.busy = true; try { const f = await createImageBitmap(this.video); this.w.postMessage({ t: 'frame', f, at: performance.now() }, [f]); } catch { this.busy = false; } } await new Promise((r) => setTimeout(r, 75)); }
   }
   got({ p, at, asp, ms }) {
-    this.ms = ms; this.at = Date.now(); if (p) this.seen = this.at; const c = this.counter, hit = c?.push(p, at), g = this.cv.getContext('2d'), H = 240, W = Math.round(H * asp); if (this.cv.width !== W) { this.cv.width = W; this.cv.height = H; } g.clearRect(0, 0, W, H);
+    this.ms = ms; this.at = Date.now(); if (p) this.seen = this.at; const c = this.counter; if (c) c.asp = asp; const hit = c?.push(p, at), g = this.cv.getContext('2d'), H = 240, W = Math.round(H * asp); if (this.cv.width !== W) { this.cv.width = W; this.cv.height = H; } g.clearRect(0, 0, W, H);
     this.box.style.aspectRatio = asp;
-    if (p) { g.lineWidth = 5; g.lineCap = 'round'; g.strokeStyle = c && !c.warn ? '#7be0a5' : '#ffd27a'; g.beginPath(); for (const [a, b] of LINES) if (p[a * 3 + 2] > 0.45 && p[b * 3 + 2] > 0.45) { g.moveTo(p[a * 3] * H, p[a * 3 + 1] * H); g.lineTo(p[b * 3] * H, p[b * 3 + 1] * H); } g.stroke(); }
-    this.say(c ? c.warn : p ? '' : '看不到人'); if (hit && c.live) this.onRep?.(c.n);
+    if (p) { g.lineWidth = 5; g.lineCap = 'round'; g.strokeStyle = c && !c.warn && (c.live || !/再靠近|會出鏡/.test(c.hint)) ? '#7be0a5' : '#ffd27a'; g.beginPath(); for (const [a, b] of LINES) if (p[a * 3 + 2] > 0.45 && p[b * 3 + 2] > 0.45) { g.moveTo(p[a * 3] * H, p[a * 3 + 1] * H); g.lineTo(p[b * 3] * H, p[b * 3 + 1] * H); } g.stroke(); }
+    this.say(c ? c.warn || (c.live ? '' : c.hint) : p ? '' : '看不到人'); if (hit && c.live) this.onRep?.(c.n);
   }
   count(m, side, goal) { this.counter = m ? new Counter(m, side, goal) : null; }
   stop() { this.run = (this.run || 0) + 1; for (const s of [this.st, this.clone]) (s?.getTracks?.() || (s ? [s] : [])).forEach((t) => t.stop()); this.st = this.clone = null; this.video.srcObject = null; this.counter = null; if (this.state !== 'off') this.set('off'); }
