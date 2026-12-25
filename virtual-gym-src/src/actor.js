@@ -32,7 +32,7 @@ export class Actor {
     // 目標姿勢
     const pr = this.progress(now); let sub, pose, k = 0;
     if (at) {
-      if (s.act === 'work' && !pr.done && now >= s.t0) { sub = 'work'; if (pr.cam) this.ph = (this.ph || 0) + (s.ph - (this.ph || 0)) * (1 - Math.exp(-dt * (remote ? 7 : 14))); pose = movePose(m, pr.cam ? this.ph : repCurve(pr.u), s.sd); k = 1; } else { sub = 'ready'; pose = readyPose(m, s.sd); }
+      if (s.act === 'work' && !pr.done && now >= s.t0) { sub = 'work'; if (pr.cam) this.ph = (this.ph || 0) + ((remote ? s.ph : this.ph2 ?? s.ph) - (this.ph || 0)) * (1 - Math.exp(-dt * (remote ? 3.5 : 14))); pose = movePose(m, pr.cam ? this.ph : repCurve(pr.u), s.sd); k = 1; } else { sub = 'ready'; pose = readyPose(m, s.sd); }
     } else { sub = 'free'; pose = this.freePose(dt, moving, now); }
     const key = sub + (at ? s.sid : '');
     if (key !== this.sub) { this.from = this.last; this.fg = [this.g.position.x, this.g.position.z, this.g.rotation.y, this.k]; this.cut = this.sub ? now : -1e9; this.sub = key; }

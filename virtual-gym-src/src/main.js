@@ -4,6 +4,8 @@ import { MOVES, MOVE, SERIES, EQ, plates, parse, loadText, volume, LEAD } from '
 import { LOOK, cleanLook, randomLook } from './avatar.js';
 import { Actor } from './actor.js';
 import { LocalNet, EMOTES, cleanName } from './net.js';
+import { FireNet } from './firenet.js';
+import { FIREBASE } from './config.js';
 import { Cam } from './cam.js';
 import { PLACE } from './count.js';
 
@@ -44,7 +46,7 @@ const blank = (n, lk, x, z) => ({ n, lk, x, z, r: 0, act: 'idle', mv: null, sid:
 const add = (id, s, o = {}) => { const a = Object.assign(new Actor(s, Date.now()), { id, ...o }); a.av.parts.shadow.visible = low; actors.set(id, a); scene.add(a.g); const l = document.createElement('div'); l.className = 'tag' + (o.npc ? ' npc' : '') + (o.self ? ' self' : ''); l.innerHTML = '<i></i><b></b><span></span>'; $('#tags').append(l); a.tag = l; return a; };
 const drop = (id) => { const a = actors.get(id); if (!a) return; a.job = -1; scene.remove(a.g); a.tag.remove(); actors.delete(id); head(); };
 const self = add('me', blank(cleanName(me.name || '我'), me.look, SPAWN[0], SPAWN[1]), { self: true }); self.tag.hidden = true;
-let net = null, mode = 'enter', plan = null, setNo = 1, res = null, startAt = 0, restAt = 0;
+let link = '', net = null, mode = 'enter', plan = null, setNo = 1, res = null, startAt = 0, restAt = 0;
 
 const taken = (sid, a) => { for (const o of actors.values()) if (o !== a && o.s.sid === sid) return o; return null; };
 function leave(a) {                                      // 離開器材，回到走道
@@ -106,7 +108,7 @@ function camTick(now) {
   if (mode !== 'work' || !plan.cam) return; const c = camera_.counter;
   if (!camOn()) { plan.cam = false; Object.assign(self.s, { cm: false, t0: now - LEAD * 1000 - self.s.cn * self.s.tp * 1000 }); toast('攝影機停了，改成角色自己數'); view('work'); return; }
   if (now < self.s.t0 || !c) return; if (!c.live) { c.live = true; c.n = 0; }   // 倒數時先量身高手長，不算次數
-  self.s.ph = Math.round(c.ph * 20) / 20;
+  self.ph2 = c.ph; self.s.ph = c.ph > 0.62 ? 1 : c.ph < 0.38 ? 0 : self.s.ph;   // 自己照鏡頭動；傳給別人的只有兩端，省流量
   if (c.n >= plan.reps && c.t - Math.max(c.move, c.at) > 3500) finish();                // 做滿又停下來，自動收尾
 }
 function roam() { plan = { roam: true }; setMode('roam'); follow(); autoTrain(self, () => ({ ...randomPlan(), auto: true }), (q, i) => record(q, i, q.reps, q.kg, 'auto')); }
@@ -143,9 +145,9 @@ const lookForm = () => `
 const camReady = (m) => { const s = camera_.state; return `<div class="camrow"><label class="check"><input type="checkbox" data-c="cam" ${opt.cam ? 'checked' : ''}><span>用鏡頭幫我數</span></label>${opt.cam ? `${s === 'on' || s === 'load' ? '<div class="slot"></div>' : ''}<p class="note">${s === 'error' ? esc(camera_.text) + ' <button class="link" data-a="camretry">再試一次</button>' : PLACE[m.series] + '。影像只在這台裝置處理，不錄影也不上傳。計次可能會數錯，做完可以改。'}</p>` : ''}</div>`; };
 const V = {
   enter: () => `<header><h1>虛擬健身房</h1><button class="ghost" data-a="dice">隨機造型</button></header><div class="scroll">
-    <label class="field">暱稱<input id="name" maxlength="10" placeholder="不要用真實姓名" value="${esc(me.name)}" autocomplete="off"></label>
+    <label class="field">暱稱<input id="name" maxlength="10" placeholder="不要用真實姓名" value="${esc(me.name)}" autocomplete="off"><span class="note">同房間的人會看到你的暱稱、造型和正在做的動作。</span></label>
     ${lookForm()}
-    <details><summary>選擇房間</summary><label class="field">房間代號<input id="room" maxlength="16" placeholder="不填就進大廳" value="${esc(new URLSearchParams(location.search).get('room') || '')}" autocomplete="off"></label></details>
+    <details><summary>選擇房間</summary><label class="field">房間代號<input id="room" maxlength="16" placeholder="不填就進大廳" value="${esc(new URLSearchParams(location.search).get('room') || '')}" autocomplete="off"></label><p class="note">大廳誰都能進。想跟朋友或班上的人一起練，就約好同一個代號。</p></details>
     <label class="check"><input type="checkbox" id="ok" ${store.get('ok', false) ? 'checked' : ''}><span>我了解：動作示範、提示和鏡頭計次僅供參考，不能取代教練或醫療建議。我會依自己的身體狀況選重量，做大重量時找人在旁保護，不舒服就停下來。</span></label></div>
     <footer><button class="main" data-a="enter">進入健身房</button></footer>`,
   look: () => `<header><h2>換造型</h2><button class="x" data-a="close" aria-label="關閉">✕</button></header><div class="scroll">${lookForm()}</div><footer><button class="main" data-a="close">換好了</button></footer>`,
@@ -195,7 +197,7 @@ let inset = [0, 0];
 function measure() { const e = $('#sheet'); if (e.hidden) { inset = [0, 0]; return; } const r = e.getBoundingClientRect(); inset = r.width > innerWidth * 0.7 ? [0, Math.min(r.height, innerHeight * 0.62) / 2] : [r.width / 2, 0]; }
 function head() {
   const r = today().filter((x) => x.type === 'real'); $('#today').textContent = r.length ? `今天 ${r.length} 組` : '今天的成果';
-  const n = [...actors.values()].filter((a) => !a.npc).length; $('#people').textContent = `${n} 人在場`;
+  const n = [...actors.values()].filter((a) => !a.npc).length; $('#people').textContent = link || `${n} 人在場`;
   $('#top').hidden = $('#dock').hidden = mode === 'enter'; $('#put').hidden = !(mode === 'free' && self.s.hd);
 }
 const kgClamp = (v, m) => Math.min(m && m.eq === 'bb' ? 400 : 150, Math.max(m?.load === 'assist' ? 5 : 1, Math.round(v * 4) / 4));
@@ -216,7 +218,9 @@ const act = {
   enter() {
     keepName(); if (!me.name.trim()) { toast('先取一個暱稱'); $('#name').focus(); return; } if (!$('#ok').checked) { toast('請先閱讀並勾選說明'); $('#ok').scrollIntoView({ block: 'center' }); return; }
     const room = ($('#room').value.normalize('NFKC').trim().slice(0, 16)) || '大廳'; me.name = cleanName(me.name); self.s.n = me.name; store.set('me', me); store.set('ok', true); audio();
-    net = new LocalNet(room, (id, s) => { const a = actors.get('p' + id); if (a) { if (JSON.stringify(a.s.lk) !== JSON.stringify(s.lk)) a.av.setLook(s.lk); a.s = s; } else { add('p' + id, s); toast(`${s.n} 進來了`); npcs(); } head(); }, (id) => { drop('p' + id); npcs(); });
+    const cfg = window.GYM_FIREBASE ?? FIREBASE, came = (id, s) => { const a = actors.get('p' + id); if (a) { if (JSON.stringify(a.s.lk) !== JSON.stringify(s.lk)) a.av.setLook(s.lk); a.s = s; } else { add('p' + id, s); toast(`${s.n} 進來了`); npcs(); } head(); }, gone = (id) => { drop('p' + id); npcs(); };
+    const local = () => { net?.close(); for (const id of [...actors.keys()]) if (id[0] === 'p') gone(id.slice(1)); net = new LocalNet(room, came, gone); link = ''; head(); };
+    if (cfg) { link = '連線中'; net = new FireNet(cfg, room, came, gone, (t) => { link = t === 'on' ? '' : t === 'off' ? '重新連線' : '連線中'; if (t === 'slow') toast('連線比較慢，可以先開始練'); if (t === 'fail') { toast('連不上多人伺服器，先自己練'); local(); link = '單人'; } head(); }); } else local();
     self.x = SPAWN[0] + (Math.random() - 0.5) * 2; self.z = SPAWN[1] - Math.random() * 0.8; self.tag.hidden = false; $('#room-name').textContent = room; setMode('free'); goal = { yaw: 0.35, pitch: 0.42, dist: 7.5, h: 1.1 }; npcs();
   },
   close() { base(); }, open(d) { if (d.v === 'pick') openPick(); else view(d.v); },
@@ -351,4 +355,4 @@ document.addEventListener('visibilitychange', () => { last = performance.now(); 
 addEventListener('resize', () => { size(); measure(); });
 new ResizeObserver(measure).observe($('#sheet'));
 quality(); view('enter'); head(); measure(); cv.ox = inset[0]; cv.oy = inset[1]; cv.tx = self.x; cv.tz = self.z; self.r = 0.45; requestAnimationFrame(frame);
-if (location.hash === '#test') Object.assign(window, { gym: { self, actors, act, go, form, opt, goal: (g) => Object.assign(goal, g), cv, camera_, STATIONS, MOVES, parse, get mode() { return mode; }, get plan() { return plan; }, get log() { return log; }, renderer, travel, begin, route } });
+if (location.hash === '#test') Object.assign(window, { gym: { self, actors, act, go, form, opt, goal: (g) => Object.assign(goal, g), cv, camera_, get net() { return net; }, STATIONS, MOVES, parse, get mode() { return mode; }, get plan() { return plan; }, get log() { return log; }, renderer, travel, begin, route } });

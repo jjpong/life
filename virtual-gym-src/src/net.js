@@ -1,4 +1,4 @@
-// 多人連線。目前是「同一台電腦、不同分頁」；之後換成 Firebase 只要改這個檔案
+// 傳來的資料檢查，以及備用的「同一台電腦、不同分頁」連線（正式的多人連線在 firenet.js）
 import { MOVE } from './moves.js';
 import { cleanLook } from './avatar.js';
 import { STATIONS, ROOM } from './gym.js';

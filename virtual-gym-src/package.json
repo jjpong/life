@@ -2,10 +2,13 @@
   "name": "virtual-gym",
   "private": true,
   "type": "module",
-  "scripts": { "build": "node build.mjs" },
+  "scripts": {
+    "build": "node build.mjs"
+  },
   "devDependencies": {
     "@fontsource/barlow-condensed": "5.3.1",
     "esbuild": "0.28.2",
-    "three": "0.188.0"
+    "three": "0.188.0",
+    "firebase": "13.5.1"
   }
 }

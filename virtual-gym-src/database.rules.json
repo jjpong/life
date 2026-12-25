@@ -1,0 +1,19 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "rooms": {
+      "$room": {
+        ".read": "auth != null && $room.length <= 160",
+        "$who": {
+          ".write": "auth != null && $room.length <= 160 && $who.beginsWith(auth.uid + '_') && $who.length === auth.uid.length + 7",
+          ".validate": "newData.hasChildren(['s', 'p', 't'])",
+          "s": { ".validate": "newData.isString() && newData.val().length <= 300" },
+          "p": { ".validate": "newData.isString() && newData.val().length <= 260" },
+          "t": { ".validate": "newData.val() === now" },
+          "$other": { ".validate": false }
+        }
+      }
+    }
+  }
+}
