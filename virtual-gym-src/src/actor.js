@@ -1,12 +1,12 @@
 import { Avatar } from './avatar.js';
-import { MOVE, P, lerpPose, movePose, readyPose, repCurve, LEAD, emotePose, sitBase, restPose, REST_N, EM_MS } from './moves.js';
+import { MOVE, P, lerpPose, movePose, readyPose, repCurve, LEAD, emotePose, sitBase, restPose, REST_N, EM_MS, runPose, cadence, DECK } from './moves.js';
 import { STATIONS } from './gym.js';
 const ease = (t) => { t = Math.min(1, Math.max(0, t)); return t * t * (3 - 2 * t); };
 const turn = (a, b, k) => { let d = ((b - a + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI; return a + d * k; };
 
 // 一位在場的人（自己、電腦陪練、別台電腦的人）都用同一套；s 就是會傳到網路上的狀態
 export class Actor {
-  constructor(s, now) { this.s = s; this.av = new Avatar(s.lk); this.x = s.x; this.z = s.z; this.r = s.r; this.path = []; this.phase = 0; this.sub = ''; this.from = null; this.cut = -9; this.k = 0; this.now = now; this.last = null; }
+  constructor(s, now, cast) { this.s = s; this.av = new Avatar(s.lk, cast); this.x = s.x; this.z = s.z; this.r = s.r; this.path = []; this.phase = 0; this.sub = ''; this.from = null; this.cut = -9; this.k = 0; this.now = now; this.last = null; }
   get g() { return this.av.g; }
   // 目前做到第幾下、這一下走到哪
   progress(now) {
@@ -17,7 +17,7 @@ export class Actor {
   walk(path, cb) { this.path = path; this.cb = cb; if (!path.length) this.arrive(); }
   arrive() { const f = this.cb; this.cb = null; this.path = []; f?.(); }
   update(dt, now, remote) {
-    const { s, av } = this, m = MOVE[s.mv], st = STATIONS[s.sid], at = (s.act === 'ready' || s.act === 'work') && m && st;
+    const { s, av } = this, m = MOVE[s.mv], st = this.spot || STATIONS[s.sid], at = (s.act === 'ready' || s.act === 'work') && m && st;
     let moving = 0;
     if (remote) {                                        // 別人的位置：平滑追上
       const dx = s.x - this.x, dz = s.z - this.z, d = Math.hypot(dx, dz);
@@ -32,7 +32,8 @@ export class Actor {
     // 目標姿勢
     const pr = this.progress(now); let sub, pose, k = 0; const em = s.em && s.act !== 'pick' && now >= s.em[1] - 500 && now - s.em[1] < EM_MS ? s.em[0] : null;
     if (at) {
-      if (s.act === 'work' && !pr.done && now >= s.t0) { sub = 'work'; if (pr.cam) this.ph = (this.ph || 0) + ((remote ? s.ph : this.ph2 ?? s.ph) - (this.ph || 0)) * (1 - Math.exp(-dt * (remote ? 3.5 : 14))); pose = movePose(m, pr.cam ? this.ph : repCurve(pr.u), s.sd); k = 1; } else { sub = 'ready'; if (s.act === 'work' && now < s.t0) pose = readyPose(m, s.sd); else if (em === null) { const i = Math.floor(now / 5200 + (s.sid || 0) * 0.37) % REST_N; sub = 'rest' + i; pose = restPose(m, i, now); } else pose = emotePose(['bench', 'flat', 'seat'].includes(m.station) ? sitBase() : P({ ...{ lf: [0.13, 0.08, 0], rf: [-0.13, 0.08, 0] } }), em, now); }
+      if (s.act === 'work' && !pr.done && now >= s.t0) { sub = 'work'; if (pr.cam) this.ph = (this.ph || 0) + ((remote ? s.ph : this.ph2 ?? s.ph) - (this.ph || 0)) * (1 - Math.exp(-dt * (remote ? 3.5 : 14))); if (m.load === 'time') { this.phase += dt * cadence(s.kg); pose = runPose(this.phase % 1, s.kg); } else pose = movePose(m, pr.cam ? this.ph : repCurve(pr.u), s.sd); k = 1; } else { sub = 'ready'; if (s.act === 'work' && now < s.t0) pose = readyPose(m, s.sd); else if (em === null) { const i = Math.floor(now / 5200 + (s.sid || 0) * 0.37) % REST_N; sub = 'rest' + i; pose = restPose(m, i, now); } else pose = emotePose(['bench', 'flat', 'seat'].includes(m.station) ? sitBase() : P({ ...{ lf: [0.13, 0.08, 0], rf: [-0.13, 0.08, 0] } }), em, now); }
+      if (m.load === 'time' && sub !== 'work') { pose = { ...pose, hip: [pose.hip[0], pose.hip[1] + DECK, pose.hip[2]] }; for (const h of ['lh', 'rh', 'lf', 'rf']) pose[h] = [pose[h][0], pose[h][1] + DECK, pose[h][2]]; }
     } else { sub = 'free'; pose = this.freePose(dt, moving, now); if (em !== null) pose = emotePose(pose, em, now); }
     if (em !== null && sub !== 'work' && !(s.act === 'work' && now < s.t0)) { sub += 'em' + em; if (s.hd && !(this.sp > 0.3 && !at)) pose.drop = 1; }
     const key = sub + (at ? s.sid : '');

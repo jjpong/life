@@ -68,11 +68,19 @@ const pull = (w, px, pz, bk = 0) => (t) => {
   return P({ hip, th, head: -0.12, ...pair([0, BAR_Y, 0], w), ...poles(px, -1, pz), lf: [0.07, hip[1] - 0.72, hip[2] - 0.32], rf: [-0.07, hip[1] - 0.72, hip[2] - 0.32], lt: 0.9, rt: 0.9 });
 };
 
+export const DECK = 0.19;
+export function runPose(t, v) {                          // 跑步機：t 是步伐進度，v 是時速。腳步大小配合速度，看起來才不會打滑
+  const a = t * Math.PI * 2, q = Math.sin(a), c = Math.cos(a), run = Math.min(1, Math.max(0, (v - 6) / 2)), A = Math.min(0.44, 0.13 + v * 0.036), lift = mix(0.1, 0.24, run), y = DECK + 0.08, h = DECK + mix(0.92, 0.89, run) + Math.abs(c) * mix(0.015, 0.045, run), w = mix(0.2, 0.17, run), hy = h + mix(-0.1, 0.17, run), z = mix(0.05, 0.16, run);
+  return P({ hip: [0, h, 0], th: mix(0.03, 0.11, run), lf: [0.085, y + Math.max(0, c) * lift, q * A - run * Math.max(0, -q) * 0.05], rf: [-0.085, y + Math.max(0, -c) * lift, -q * A - run * Math.max(0, q) * 0.05], lt: Math.max(0, -q) * mix(0.4, 0.9, run), rt: Math.max(0, q) * mix(0.4, 0.9, run),
+    lh: [0.25 - run * 0.04, hy, z - q * w], rh: [-0.25 + run * 0.04, hy, z + q * w], lp: [0.4, -0.4, -1], rp: [-0.4, -0.4, -1] });
+}
+export const cadence = (v) => (1.3 + 0.13 * v) / 2;      // 每秒幾個步伐循環
+
 export const SERIES = [
   { id: 'squat', name: '深蹲', color: '#c93427' }, { id: 'bench', name: '臥推', color: '#2560b4' },
   { id: 'dead', name: '硬舉', color: '#d99a0b' }, { id: 'press', name: '肩推', color: '#28804c' },
-  { id: 'pull', name: '引體向上', color: '#66737d' }];
-export const EQ = { db: '啞鈴', kb: '壺鈴', bb: '槓鈴', bw: '單槓', no: '徒手' };
+  { id: 'pull', name: '引體向上', color: '#66737d' }, { id: 'cardio', name: '有氧', color: '#87539b' }];
+export const EQ = { db: '啞鈴', kb: '壺鈴', bb: '槓鈴', bw: '單槓', no: '徒手', tm: '跑步機' };
 
 const SQ = ['吸氣，屁股往後坐下去', '吐氣，腳掌踩穩站起來'], BP = ['吸氣，慢慢放到胸前', '吐氣，往上推'];
 const DL = ['吐氣，腳推地站直', '吸氣，屁股往後放回去'], OP = ['吐氣，往頭頂推', '吸氣，慢慢放回肩膀'], PU = ['吐氣，把胸口拉向單槓', '吸氣，慢慢放下來'];
@@ -100,6 +108,7 @@ export const MOVES = [
   ['pu_neutral', '引體向上（對握）', 'pull', 'bw', 'body', 'bar', pull(0.24, 0.15, 0.5), PU, '兩手掌心相對，握平行把手。', 0],
   ['pu_weight', '引體向上（負重）', 'pull', 'bw', 'add', 'bar', pull(0.31, 0.5, 0.05), PU, '先能穩穩做完徒手，再加重量。', 5],
   ['pu_assist', '引體向上（彈力帶輔助）', 'pull', 'bw', 'assist', 'bar', pull(0.31, 0.5, 0.05, -0.17), PU, '踩進彈力帶前先確認綁牢。', 20],
+  ['tm', '跑步機', 'cardio', 'tm', 'time', 'tread', (t) => runPose(t, 5), ['', ''], '先慢慢走，再加速。家裡沒有跑步機，就原地踏步或超慢跑。', 5],
 ].map(([id, name, series, eq, load, station, pose, cue, tip, kg]) => ({ id, name, series, eq, load, station, pose, cue, tip, kg }));
 export const MOVE = Object.fromEntries(MOVES.map((m) => [m.id, m]));
 
@@ -151,9 +160,11 @@ export function repCurve(u) {                           // 一下的節奏：去
 export const LEAD = 1.1;
 
 // 顯示與計算
-export const loadText = (m, kg, side) => m.load === 'body' ? '徒手' : m.load === 'add' ? `加 ${kg} 公斤` : m.load === 'assist' ? `輔助 ${kg} 公斤`
+export const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+export const amount = (m, n) => (m.load === 'time' ? `${Math.round(n / 6) / 10} 分鐘` : `${n} 下`);
+export const loadText = (m, kg, side) => m.load === 'time' ? `時速 ${kg} 公里` : m.load === 'body' ? '徒手' : m.load === 'add' ? `加 ${kg} 公斤` : m.load === 'assist' ? `輔助 ${kg} 公斤`
   : m.load === 'pair' ? (side === 'B' ? `單手 ${kg} 公斤 ×2` : `${side === 'R' ? '右' : '左'}手 ${kg} 公斤`) : `${kg} 公斤`;
-export const volume = (m, kg, side, reps) => ['body', 'add', 'assist'].includes(m.load) ? (m.load === 'add' ? kg * reps : 0) : kg * reps * (m.load === 'pair' && side === 'B' ? 2 : 1);
+export const volume = (m, kg, side, reps) => ['body', 'add', 'assist', 'time'].includes(m.load) ? (m.load === 'add' ? kg * reps : 0) : kg * reps * (m.load === 'pair' && side === 'B' ? 2 : 1);
 export function plates(kg) {
   const bar = kg >= 20 ? 20 : kg >= 15 ? 15 : kg >= 10 ? 10 : kg, side = []; let r = (kg - bar) / 2;
   for (const p of [25, 20, 15, 10, 5, 2.5, 1.25]) while (r >= p - 1e-6) { side.push(p); r -= p; }
@@ -172,6 +183,7 @@ export function parse(text) {
   if (kg === null && lb !== null) kg = Math.round(lb * 0.4536 * 2) / 2;
   const reps = num(/(\d+)(?:下|次|個|reps?)/), sets = num(/(\d+)(?:組|sets?)/);
   const has = (r) => r.test(s);
+  if (has(/跑步|慢跑|快走|有氧|跑步機/)) { const v = num(/(\d+(?:\.\d+)?)(?:公里|km)/); return { move: 'tm', kg: v, reps: null, min: num(/(\d+)分/), sets: null, side: null }; }
   const ser = has(/臥推|伏地挺身|俯臥撐/) ? 'bench' : has(/硬舉|rdl/) ? 'dead' : has(/引體|單槓|拉單/) ? 'pull' : has(/肩推|推舉|肩上推/) ? 'press' : has(/深蹲|蹲舉|前蹲|背蹲|高腳杯|蹲/) ? 'squat' : null;
   if (!ser) return null;
   const eq = has(/啞鈴/) ? 'db' : has(/壺鈴/) ? 'kb' : has(/槓鈴/) ? 'bb' : has(/徒手|自重|伏地挺身|俯臥撐/) || (ser === 'squat' && kg === null) ? 'no' : null;
@@ -192,5 +204,6 @@ export const ROUTINES = [
   { name: '徒手入門', need: '不用器材', list: [['bw_squat', 10, 2], ['bw_push', 6, 2], ['bw_squat', 12, 1], ['bw_push', 6, 1]] },
   { name: '啞鈴全身', need: '啞鈴', list: [['db_squat', 10, 3], ['db_press', 8, 3], ['db_dead', 10, 3], ['bw_push', 8, 2]] },
   { name: '壺鈴全身', need: '壺鈴', list: [['kb_goblet', 10, 3], ['kb_dead', 10, 3], ['kb_press', 6, 2, 'R'], ['kb_press', 6, 2, 'L']] },
+  { name: '有氧加徒手', need: '跑步機，或原地慢跑', list: [['tm', 8, 1], ['bw_squat', 10, 2], ['bw_push', 6, 2], ['tm', 5, 1]] },
   { name: '槓鈴三項', need: '槓鈴、深蹲架、臥推椅', list: [['bb_back', 5, 3], ['bb_bench', 5, 3], ['bb_dead', 5, 2]] },
 ];

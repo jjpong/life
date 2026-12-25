@@ -37,14 +37,14 @@ const disc = new T.CircleGeometry(0.34, 20).rotateX(-Math.PI / 2), shade = new T
 const bandMat = lam('#d9661f'), beltMat = lam('#39434a');
 
 export class Avatar {
-  constructor(look) { this.g = new T.Group(); this.parts = {}; this.items = []; this.itemKey = ''; this.setLook(look); }
+  constructor(look, cast = true) { this.cast = cast; this.g = new T.Group(); this.parts = {}; this.items = []; this.itemKey = ''; this.setLook(look); }
   setLook(l) {
     this.look = l = cleanLook(l);
     for (const c of [...this.g.children]) if (!this.items.includes(c)) { this.g.remove(c); c.traverse((o) => o.isMesh && ![disc].includes(o.geometry) && o.geometry.dispose()); }
     const vis = this.parts.shadow?.visible ?? true, k = [0.92, 1, 1.13][l.build], f = l.body === 0, m = l.body === 1, sw = (f ? 0.162 : m ? 0.192 : 0.178) * (1 + (k - 1) * 0.6);
     this.sw = sw;
     const mt = { skin: lam(LOOK.skin[l.skin]), top: lam(LOOK.topColor[l.topColor]), bot: lam(LOOK.bottomColor[l.bottomColor]), shoe: lam(LOOK.shoeColor[l.shoeColor]), hair: lam(LOOK.hairColor[l.hairColor]), dark: lam('#23201f'), sole: lam('#f3f5f5'), lip: lam(new T.Color(LOOK.skin[l.skin]).multiplyScalar(0.62)) };
-    const P = this.parts = {}, mesh = (n, g, mat, to = this.g) => { const o = new T.Mesh(g, mat); o.castShadow = true; to.add(o); if (n) P[n] = o; return o; };
+    const P = this.parts = {}, mesh = (n, g, mat, to = this.g) => { const o = new T.Mesh(g, mat); o.castShadow = this.cast; to.add(o); if (n) P[n] = o; return o; };
     P.shadow = new T.Mesh(disc, shade); P.shadow.renderOrder = 1; P.shadow.visible = vis; this.g.add(P.shadow);
     // 軀幹：上衣下襬蓋過褲頭，怎麼動都不會露出肚子
     const torso = P.torso = new T.Group(); this.g.add(torso);
@@ -98,7 +98,7 @@ export class Avatar {
     const key = it ? JSON.stringify(it) : ''; if (key === this.itemKey) return;
     this.itemKey = key; this.it = it; for (const o of this.items) this.g.remove(o); this.items = [];
     if (!it) return;
-    const add = (g, mat = paint) => { const o = new T.Mesh(g, mat); o.castShadow = true; this.items.push(o); this.g.add(o); return o; };
+    const add = (g, mat = paint) => { const o = new T.Mesh(g, mat); o.castShadow = this.cast; this.items.push(o); this.g.add(o); return o; };
     if (it.eq === 'bb') add(barGeo(it.kg, it.full));
     else if (it.eq === 'db' || it.eq === 'kb') { const g = (it.eq === 'db' ? dbGeo : kbGeo)(it.kg); add(g); if (it.load === 'pair' && it.side === 'B') add(g); }
     else if (it.load === 'add') { add(plateGeo(it.kg)); add(new T.CylinderGeometry(0.006, 0.006, 1, 5), beltMat); add(new T.CylinderGeometry(0.006, 0.006, 1, 5), beltMat); }

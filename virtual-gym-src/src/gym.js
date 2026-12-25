@@ -1,6 +1,6 @@
 import * as T from 'three';
 import { Build, paint, barGeo } from './items.js';
-import { BAR_Y } from './moves.js';
+import { BAR_Y, DECK } from './moves.js';
 const H = Math.PI / 2;
 export const ROOM = { x: 13, z: 8.6 };
 // 器材站：新增器材只要在這裡加一筆。ap＝走到哪裡、ry＝角色面向、rack＝槓的位置（角色座標）
@@ -13,8 +13,9 @@ for (const z of [-2.2, -0.7, 0.8, 2.3]) st('bar', 11.2, z, -H, 9.9, z, null);
 for (const x of [3.6, 6.7]) for (const z of [-1.2, 1.7]) st('flat', x, z, 0, x + 0.95, z + 0.3, null);
 for (const x of [3.6, 6.7]) st('seat', x, 4.4, 0, x + 0.95, 4.7, null);
 for (const x of [-5.4, -2.7, 0]) for (const z of [-1.4, 1.2, 3.8]) st('floor', x, z, 0, x, z, null);
+for (const x of [8.3, 9.65, 11]) st('tread', x, 6.2, Math.PI, x, 7.75, null);
 export const SHELF = { db: { x: 2.6, z: 7.5, ap: [2.6, 6.55], name: '啞鈴架' }, kb: { x: -3.6, z: 7.5, ap: [-3.6, 6.55], name: '壺鈴架' } };
-export const TYPE = { rack: '深蹲架', bench: '臥推架', platform: '硬舉台', bar: '單槓', flat: '平椅', seat: '靠背椅', floor: '自由區' };
+export const TYPE = { rack: '深蹲架', bench: '臥推架', platform: '硬舉台', bar: '單槓', flat: '平椅', seat: '靠背椅', floor: '自由區', tread: '跑步機' };
 export const SPAWN = [-9.6, 6.6];
 
 // 走路用的格子地圖
@@ -23,6 +24,7 @@ const cell = (x, z) => [Math.floor((x + ROOM.x) / C), Math.floor((z + ROOM.z) / 
 const block = (x, z, hw, hd, m = 0.26) => { for (let j = 0; j < D; j++) for (let i = 0; i < W; i++) { const a = (i + 0.5) * C - ROOM.x, b = (j + 0.5) * C - ROOM.z; if (Math.abs(a - x) < hw + m && Math.abs(b - z) < hd + m) wall[j * W + i] = 1; } };
 for (const s of STATIONS) {
   if (s.type === 'rack') block(s.x, s.z, 1.05, 0.7); if (s.type === 'bench') block(s.x, s.z - 0.3, 1.0, 0.75);
+  if (s.type === 'tread') block(s.x, s.z, 0.42, 0.95);
   if (s.type === 'platform') block(s.x + 0.13, s.z, 0.3, 1.1); if (s.type === 'flat' || s.type === 'seat') block(s.x, s.z - 0.2, 0.3, 0.65);
 }
 block(11.2, 0.05, 0.35, 3.2); block(SHELF.db.x, 7.65, 2.1, 0.45); block(SHELF.kb.x, 7.65, 1.6, 0.45);
@@ -85,7 +87,7 @@ export function buildGym(scene) {
   const say = (t, w, h, c, x, y, z, ry, rx = 0, size) => { const m = lettering(t, w, h, c, size); m.position.set(x, y, z); m.rotation.set(rx, ry, 0, 'YXZ'); scene.add(m); return m; };
   say('一起練', 4.6, 1.5, '#c93427', -RX + 0.02, 3.0, 1.2, H, 0, 260);
   say('一下一下來', 5.6, 1.5, '#2560b4', RX - 0.02, 3.6, 0, -H, 0, 180);
-  for (const [t, x, z] of [['深蹲・肩推', -6.25, -4.25], ['臥推', 5.4, -4.35], ['自由區', -2.7, 5.05], ['平椅', 5.15, 3.05], ['靠背椅', 5.15, 5.55]]) say(t, 2.6, 0.55, '#f3f6f6', x, 0.02, z, 0, -H, 170);
+  for (const [t, x, z] of [['深蹲・肩推', -6.25, -4.25], ['臥推', 5.4, -4.35], ['自由區', -2.7, 5.05], ['平椅', 5.15, 3.05], ['靠背椅', 5.15, 5.55], ['跑步機', 9.65, 4.75]]) say(t, 2.6, 0.55, '#f3f6f6', x, 0.02, z, 0, -H, 170);
   say('硬舉台', 2.2, 0.5, '#f3f6f6', -8.3, 0.02, 2.65, H, -H, 170); say('單槓', 2.2, 0.5, '#f3f6f6', 9.4, 0.02, 0.05, -H, -H, 170);
   say('啞鈴', 1.6, 0.5, '#f3f6f6', 2.6, 0.02, 6.1, 0, -H, 230); say('壺鈴', 1.6, 0.5, '#f3f6f6', -3.6, 0.02, 6.1, 0, -H, 230);
 
@@ -110,6 +112,10 @@ export function buildGym(scene) {
     }
     if (s.type === 'platform') { box(wood, 1.15, 0.03, 2.1, 0, 0.006, 0.1); for (const d of [1, -1]) box('#2f3a40', 0.62, 0.032, 2.1, d * 0.885, 0.007, 0.1); }
     if (s.type === 'bar') { box('#2f3a40', 1.3, 0.02, 1.5, 0, 0.008, 0); box(chrome, 1.5, 0.036, 0.036, 0, BAR_Y, 0); for (const d of [1, -1]) box(chrome, 0.034, 0.034, 0.3, d * 0.24, BAR_Y, 0.0); }
+    if (s.type === 'tread') {                            // 面向窗外。全部併進場景，不增加繪圖次數
+      box('#2f3a40', 0.82, 0.13, 1.8, 0, 0.085, 0); box('#171d21', 0.52, 0.03, 1.7, 0, DECK - 0.015, 0); for (const d of [1, -1]) { box('#c3cbcf', 0.13, 0.04, 1.75, d * 0.335, DECK - 0.01, 0); box(steel, 0.05, 0.98, 0.06, d * 0.37, 0.66, 0.82, 0.08); box(steel, 0.05, 0.05, 0.5, d * 0.37, 1.02, 0.64); }
+      box(steel, 0.8, 0.07, 0.1, 0, 1.13, 0.86); box('#1b252c', 0.46, 0.2, 0.04, 0, 1.24, 0.9, -0.45); box('#7fd0b0', 0.38, 0.13, 0.02, 0, 1.245, 0.875, -0.45); box(steel2, 0.84, 0.08, 0.3, 0, 0.17, 0.82);
+    }
     if (s.type === 'floor') box('#3c5a62', 1.5, 0.012, 1.5, 0, 0.008, 0);
     if (s.rack) { const m = new T.Mesh(barGeo(20, s.type === 'platform'), paint); m.position.set(...local(s, ...s.rack)); m.rotation.y = s.ry; m.castShadow = true; scene.add(m); idle[s.i] = m; }
   }
@@ -120,7 +126,7 @@ export function buildGym(scene) {
   const kc = ['#8b969c', '#c7568a', '#2560b4', '#e0a81c', '#7a4f9c', '#28804c', '#d9661f'];
   [[0.35, 7.45, 0.105], [0.75, 7.65, 0.09], [1.12, 7.85, 0.075]].forEach(([y, z, r], j) => { for (let i = 0; i < 7; i++) { const x = SHELF.kb.x - 1.25 + (i * 2.5) / 6; b.add(new T.SphereGeometry(r, 10, 8), kc[(i + j * 2) % 7], x, y + r + 0.02, z).add(new T.TorusGeometry(r * 0.55, 0.012, 5, 10), '#39434a', x, y + r * 2.1 + 0.03, z); } });
   // 小東西：盆栽、飲水機、長椅
-  for (const [x, z] of [[-12.2, -7.7], [12.2, -7.7], [-6.4, 7.7], [6.4, 7.7], [12.2, 6]]) { b.cyl('#e9edee', 0.24, 0.45, x, 0.22, z, 0, 0, 0, 14, 0.29); for (let i = 0; i < 9; i++) { const a = i * 0.7; b.add(new T.ConeGeometry(0.09, 0.95, 4), i % 2 ? '#2f7d55' : '#3f9a68', x + Math.cos(a) * 0.16, 0.85 + (i % 3) * 0.08, z + Math.sin(a) * 0.16, Math.sin(a) * 0.4, 0, -Math.cos(a) * 0.4); } }
+  for (const [x, z] of [[-12.2, -7.7], [12.2, -7.7], [-6.4, 7.7], [6.4, 7.7]]) { b.cyl('#e9edee', 0.24, 0.45, x, 0.22, z, 0, 0, 0, 14, 0.29); for (let i = 0; i < 9; i++) { const a = i * 0.7; b.add(new T.ConeGeometry(0.09, 0.95, 4), i % 2 ? '#2f7d55' : '#3f9a68', x + Math.cos(a) * 0.16, 0.85 + (i % 3) * 0.08, z + Math.sin(a) * 0.16, Math.sin(a) * 0.4, 0, -Math.cos(a) * 0.4); } }
   b.box('#eef2f3', 0.42, 1.15, 0.4, -12.5, 0.57, 6.2).cyl('#9fd0e6', 0.17, 0.42, -12.5, 1.36, 6.2).box(wood, 0.4, 0.07, 1.8, -12.4, 0.45, 7.7 - 3.2 + 4.0 - 3.6);
   const m = b.mesh(); m.receiveShadow = true; m.castShadow = true; scene.add(m);
   return idle;

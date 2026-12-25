@@ -72,3 +72,7 @@ body:not([data-view=free]) :is(#dock>.main,#roamb,#float){display:none}
 .who li button{font-size:15px;padding:0 14px;min-height:44px;width:auto}
 #top #where{background:var(--ink)}#where:hover{filter:brightness(1.2)}.log.who button{width:auto;padding:0 14px;margin:0;background:var(--fill)}.log.who li{grid-template-columns:auto 1fr auto}
 .rest[hidden]{display:none}
+.series{grid-template-columns:repeat(6,1fr);gap:2px}.series button{font-size:13px}
+.cos{display:grid;gap:6px}.cos button{display:grid;gap:2px;text-align:left;padding:11px 16px}.cos span{font-size:14px;font-weight:500;opacity:.78}.cos [aria-pressed=true]{background:var(--ink)!important;color:#fff}
+#sheet .n.clk{padding-top:0;align-items:center}#sheet .n.clk b{font-size:36px}@media(min-width:721px){#sheet .n.clk b{font-size:52px}}.tag i:not(:empty){white-space:normal;max-width:240px;width:max-content;font-size:17px;line-height:1.3}.tag.coach b{background:#87539b}
+@media(max-width:720px){#sheet[data-v=work]:has(.next){grid-template-areas:"w p" "w c" "s s" "f f"}[data-v=work] .next{grid-area:s;padding:4px 18px 12px}}.sum{flex-wrap:wrap;gap:6px 22px}.sum span{white-space:nowrap}
