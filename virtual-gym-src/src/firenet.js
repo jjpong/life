@@ -34,7 +34,7 @@ export class FireNet {
   tick(s) {
     const t = Date.now(); for (const [id, a] of this.seen) if (t - a > GONE) { this.seen.delete(id); this.onLeave(id); }
     if (!this.ok || t - this.at < 350) return;           // 每秒最多約 3 次，沒有變化就不送
-    const o = { ...s, t0: s.t0 && Math.round(s.t0 + this.off), ct: s.ct && Math.round(s.ct + this.off), em: s.em && [s.em[0], Math.round(s.em[1] + this.off)] }, txt = JSON.stringify(KEYS.map((k) => { const v = o[k]; return typeof v === 'boolean' ? +v : v ?? null; })), who = JSON.stringify({ n: s.n, lk: s.lk });
+    const o = { ...s, t0: s.t0 && Math.round(s.t0 + this.off), ct: s.ct && Math.round(s.ct + this.off), em: s.em && [s.em[0], Math.round(s.em[1] + this.off), s.em[2] || ''] }, txt = JSON.stringify(KEYS.map((k) => { const v = o[k]; return typeof v === 'boolean' ? +v : v ?? null; })), who = JSON.stringify({ n: s.n, lk: s.lk });
     if (txt === this.txt && who === this.who && t - this.at < 40000) return; const d = { t: serverTimestamp() }; if (txt !== this.txt) d.s = txt; if (who !== this.who) d.p = who;
     this.at = t; const first = !this.who; this.txt = txt; this.who = who; (first ? set : update)(this.me, d).catch((e) => { console.warn(e.code || e.message); this.txt = this.who = ''; this.at = t + 5000; });
   }

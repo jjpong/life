@@ -1,6 +1,6 @@
 import * as T from 'three';
 import { buildGym, STATIONS, SHELF, TYPE, SPAWN, route, free, nearestFree, ROOM } from './gym.js';
-import { MOVES, MOVE, SERIES, EQ, plates, parse, loadText, volume, LEAD } from './moves.js';
+import { ROUTINES, MOVES, MOVE, SERIES, EQ, plates, parse, loadText, volume, LEAD } from './moves.js';
 import { LOOK, cleanLook, randomLook } from './avatar.js';
 import { Actor } from './actor.js';
 import { LocalNet, EMOTES, cleanName } from './net.js';
@@ -13,10 +13,16 @@ import { placeText, placeHelp } from './place.js';
 const $ = (s, r = document) => r.querySelector(s), esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const store = { get(k, d) { try { return JSON.parse(localStorage.getItem('gym.' + k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('gym.' + k, JSON.stringify(v)); } catch { /* 無痕模式存不了就算了 */ } } };
 const me = store.get('me', null) || { name: '', look: { ...randomLook(), build: 1 } }; me.look = cleanLook(me.look);
-const opt = { q: 'auto', guide: true, sound: true, npc: true, voice: true, cam: false, gest: false, by: 'move', place: true, wait: 5, tempo: 3, ...store.get('opt', {}) };
+const opt = { q: 'auto', guide: true, sound: true, npc: true, voice: true, cam: false, gest: false, by: 'move', place: true, wait: 5, tempo: 3, rest: 90, ...store.get('opt', {}) };
 let log = store.get('log', []); if (!Array.isArray(log)) log = [];
 const day = (t) => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 const today = () => log.filter((r) => day(r.ts) === day(Date.now()) && MOVE[r.mv]);
+const real = (id) => log.filter((r) => r.mv === id && r.type === 'real' && r.reps > 0);
+const lastText = (id) => { const l = real(id), p = l.filter((r) => day(r.ts) !== day(Date.now())), t = p.length ? p.filter((r) => day(r.ts) === day(p.at(-1).ts)) : []; if (!t.length) return ''; const m = MOVE[id], kg = [...new Set(t.map((r) => r.kg))], d = new Date(t[0].ts); return `上次 ${d.getMonth() + 1}/${d.getDate()}：${m.load === 'body' ? '' : (kg.length > 1 ? `${Math.min(...kg)}～${Math.max(...kg)}` : kg[0]) + ' 公斤，'}${t.map((r) => r.reps).join('、')} 下`; };
+function best(id, kg, reps) {                            // 比以前都重，或同重量做更多下
+  const l = real(id), m = MOVE[id]; if (!l.length || !reps) return ''; if (m.load === 'assist') return kg < Math.min(...l.map((r) => r.kg)) ? `輔助降到 ${kg} 公斤，新紀錄！` : '';
+  if (m.load !== 'body' && kg > Math.max(...l.map((r) => r.kg))) return `${kg} 公斤，重量新紀錄！`; const s = l.filter((r) => r.kg === kg); return s.length && reps > Math.max(...s.map((r) => r.reps)) ? `一組 ${reps} 下，次數新紀錄！` : '';
+}
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const rnd = (a) => a[Math.floor(Math.random() * a.length)];
 
@@ -48,7 +54,7 @@ const blank = (n, lk, x, z) => ({ n, lk, x, z, r: 0, act: 'idle', mv: null, sid:
 const add = (id, s, o = {}) => { const a = Object.assign(new Actor(s, Date.now()), { id, ...o }); a.av.parts.shadow.visible = low; actors.set(id, a); scene.add(a.g); const l = document.createElement('div'); l.className = 'tag' + (o.npc ? ' npc' : '') + (o.self ? ' self' : ''); l.innerHTML = '<i></i><b></b><span></span>'; $('#tags').append(l); a.tag = l; return a; };
 const drop = (id) => { const a = actors.get(id); if (!a) return; a.job = -1; scene.remove(a.g); a.tag.remove(); actors.delete(id); head(); };
 const self = add('me', blank(cleanName(me.name || '我'), me.look, SPAWN[0], SPAWN[1]), { self: true }); self.tag.hidden = true;
-let link = '', net = null, mode = 'enter', plan = null, setNo = 1, res = null, startAt = 0, restAt = 0;
+let room = '大廳', link = '', net = null, mode = 'enter', plan = null, setNo = 1, res = null, startAt = 0, restAt = 0;
 
 const taken = (sid, a) => { for (const o of actors.values()) if (o !== a && o.s.sid === sid) return o; return null; };
 function leave(a) {                                      // 離開器材，回到走道
@@ -61,6 +67,7 @@ async function shelf(a, eq, hd, job) { const k = SHELF[eq]; await walk(a, [k.ap[
 // 自己走去拿器材、走到位子、就位
 async function travel(a, p) {
   const job = a.job = (a.job || 0) + 1, m = MOVE[p.mv], need = m.load === 'pair' || m.load === 'one' ? [m.eq, p.kg, m.load === 'one' ? 'B' : p.sd, m.load] : null;
+  if (a.s.hd && need && a.s.hd[0] === need[0] && a.s.hd[1] === need[1] && a.s.hd[3] === need[3]) a.s.hd = need;   // 同一顆換手拿就好
   const st0 = STATIONS[a.s.sid]; if (st0 && st0.type === m.station && a.s.act !== 'idle' && (!need || same(a.s.hd, need))) { Object.assign(a.s, { mv: p.mv, kg: p.kg, sd: p.sd, act: 'ready' }); return true; }
   leave(a);
   if (a.s.hd && !same(a.s.hd, need)) { const eq = a.s.hd[0]; await shelf(a, eq, need && need[0] === eq ? need : null, job); if (a.job !== job) return false; }
@@ -89,13 +96,15 @@ async function autoTrain(a, make, onSet, once) {         // 自動運動：陪�
 }
 const NPC = ['阿岩', '小沐', '大方', '晴晴'];
 function npcs() {
-  const want = opt.npc && mode !== 'enter' ? Math.max(0, 4 - [...actors.values()].filter((a) => !a.npc && !a.self).length) : 0;
+  const want = opt.npc && mode !== 'enter' && room !== '大廳' ? Math.max(0, 4 - [...actors.values()].filter((a) => !a.npc && !a.self).length) : 0;
   NPC.forEach((n, i) => { const id = 'npc' + i, a = actors.get(id); if (i < want && !a) { const b = add(id, blank(n, randomLook(), SPAWN[0] + 1 + i * 1.3, SPAWN[1] - (i % 2)), { npc: true }); setTimeout(() => autoTrain(b, randomPlan), i * 1500); } if (i >= want && a) drop(id); });
 }
 
 // ───── 自己的訓練流程 ─────
+let restBeep = false;
 const setMode = (m) => { mode = m; camSync(); tryCam(); view(m === 'free' ? null : m); head(); };
 function stopSelf() { self.job = (self.job || 0) + 1; self.life = (self.life || 0) + 1; self.s.au = false; leave(self); plan = null; setMode('free'); }
+const queue = ([p, ...q], rn) => go({ ...p, q, rn });
 async function go(p) {
   self.life = (self.life || 0) + 1; plan = p; setNo = 1; self.drive = 0; setMode('go'); camSync(true); follow();
   if (p.auto) { const r = await autoTrain(self, () => p, (q, i) => record(q, i, q.reps, q.kg, 'auto'), true); if (r === 'done' && plan === p) { toast('角色練完了'); stopSelf(); } return; }
@@ -117,7 +126,7 @@ function emote(i) { self.s.em = [i, Date.now()]; if (mode !== 'free' || self.pat
 const tryCam = () => { if (mode === 'ready' && opt.cam && camOn()) camera_.count(MOVE[plan.mv], self.s.sd, plan.reps); };   // 還沒開始就先檢查看不看得清楚，方便調整鏡頭
 const lead = () => (opt.cam && plan.mv === 'bw_push' ? Math.max(10, opt.wait) : opt.wait);                    // 伏地挺身要時間從鏡頭前走回去趴好
 const speak = (n) => { if (!opt.voice || !window.speechSynthesis) return; const u = new SpeechSynthesisUtterance(String(n)); u.lang = 'zh-TW'; u.rate = 1.25; speechSynthesis.cancel(); speechSynthesis.speak(u); };
-camera_.onRep = (n) => { if (mode !== 'work' || !plan.cam) return; self.s.cn = n; beep(n === plan.reps ? 990 : 720, n === plan.reps ? 0.4 : 0.1); speak(n); };
+camera_.onRep = (n) => { if (mode !== 'work' || !plan.cam) return; self.s.cn = n; beep(n === plan.reps ? 990 : 720, n === plan.reps ? 0.4 : 0.1); speak(plan.reps > 4 && n === plan.reps - 2 ? `${n}，再兩下` : n === plan.reps ? `${n}，完成` : n); };
 function camTick(now) {
   if (mode !== 'work' || !plan.cam) return; const c = camera_.counter;
   if (!camOn()) { plan.cam = false; Object.assign(self.s, { cm: false, t0: now - LEAD * 1000 - self.s.cn * self.s.tp * 1000 }); toast('攝影機停了，改成角色自己數'); view('work'); return; }
@@ -125,6 +134,11 @@ function camTick(now) {
   self.ph2 = c.ph; self.s.ph = c.ph > 0.62 ? 1 : c.ph < 0.38 ? 0 : self.s.ph;   // 自己照鏡頭動；傳給別人的只有兩端，省流量
   if (c.n >= plan.reps && c.t - Math.max(c.move, c.at) > 3500) finish();                // 做滿又停下來，自動收尾
 }
+function cheer(id) {                                     // 指定幫誰加油，對方會收到
+  const a = actors.get(id); if (!a) return; emote(0); self.s.em[2] = a.npc ? '' : id.slice(-6); toast(`你幫${a.s.n}加油`); if (cur === 'people') base(); if (a.npc) setTimeout(() => { a.s.em = [1, Date.now()]; }, 1300);
+}
+let cheered = 0;
+function gotCheer(s) { const e = s.em, n = Date.now(); if (!e || !e[2] || e[2] !== net?.id?.slice(-6) || n - e[1] > 8000 || Math.abs(e[1] - cheered) < 1500) return; cheered = e[1]; toast(`${s.n} 幫你加油！`); beep(1040, 0.25); speak(`${s.n}幫你加油`); }
 function roam() { plan = { roam: true }; setMode('roam'); follow(); autoTrain(self, () => ({ ...randomPlan(), auto: true }), (q, i) => record(q, i, q.reps, q.kg, 'auto')); }
 function start() { audio(); plan.cam = opt.cam && camOn(); if (plan.cam) camera_.count(MOVE[plan.mv], self.s.sd, plan.reps); begin(self, { ...plan, tempo: opt.tempo }, lead() * 1000); startAt = self.s.t0; beat = ''; setMode('work'); follow(true); lock(true); }
 function finish() {
@@ -133,14 +147,14 @@ function finish() {
 }
 function record(p, set, reps, kg, type, sec = 0) { log.push({ ts: Date.now(), mv: p.mv, kg, sd: MOVE[p.mv].load === 'pair' ? p.sd : 'B', reps, set, type, sec }); log = log.slice(-1500); store.set('log', log); head(); }
 function saveSet(ok) {
-  if (ok) { record(plan, setNo, res.reps, res.kg, 'real', res.sec); if (res.kg !== plan.kg) { plan.kg = res.kg; self.s.kg = res.kg; if (self.s.hd) self.s.hd = [self.s.hd[0], res.kg, self.s.hd[2], self.s.hd[3]]; } setNo++; restAt = Date.now(); setMode('rest'); } else setMode('ready');
+  if (ok) { const pr = best(plan.mv, res.kg, res.reps); record(plan, setNo, res.reps, res.kg, 'real', res.sec); if (res.kg !== plan.kg) { plan.kg = res.kg; self.s.kg = res.kg; if (self.s.hd) self.s.hd = [self.s.hd[0], res.kg, self.s.hd[2], self.s.hd[3]]; } setNo++; restAt = Date.now(); restBeep = false; setMode('rest'); if (pr) { toast(pr); beep(990, 0.4); setTimeout(() => { if (mode === 'rest') emote(0); }, 900); } } else setMode('ready');
 }
 let wl = null; const lock = async (on) => { try { if (on) wl = await navigator.wakeLock?.request('screen'); else { await wl?.release(); wl = null; } } catch { /* 不支援就算了 */ } };
 let ac = null, beat = ''; const audio = () => { try { ac ??= new AudioContext(); ac.resume(); } catch { /* 沒有聲音也能用 */ } };
 const beep = (f, d = 0.09) => { if (!ac || !opt.sound) return; const o = ac.createOscillator(), g = ac.createGain(), t = ac.currentTime; o.frequency.value = f; g.gain.setValueAtTime(0.12, t); g.gain.exponentialRampToValueAtTime(0.001, t + d); o.connect(g).connect(ac.destination); o.start(t); o.stop(t + d); };
 
 // ───── 介面 ─────
-let form = { series: 'squat', mv: 'bw_squat', kg: 5, reps: 10, sets: 3, sd: 'B', auto: false, sid: null, only: null }, cur = null, toastT = 0;
+let form = { series: 'squat', mv: 'bw_squat', kg: 5, rt: 0, rk: {}, reps: 10, sets: 3, sd: 'B', auto: false, sid: null, only: null }, cur = null, toastT = 0;
 const toast = (t) => { const e = $('#toast'); e.textContent = t; e.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => e.classList.remove('on'), 2600); };
 const col = (id) => SERIES.find((s) => s.id === id).color;
 const step = (k, v, s, unit, label) => `<div class="step"><span>${label}</span><button data-a="dec" data-k="${k}" data-s="${s}" aria-label="${label}減少">−</button><input id="f-${k}" data-k="${k}" inputmode="decimal" value="${v}" aria-label="${label}"><em>${unit}</em><button data-a="inc" data-k="${k}" data-s="${s}" aria-label="${label}增加">+</button></div>`;
@@ -166,6 +180,8 @@ const ICON = {
   bb: svg('<path d="M1 20h38" class="s"/><rect x="6" y="8" width="5" height="24" rx="2"/><rect x="12" y="12" width="4" height="16" rx="1.5"/><rect x="29" y="8" width="5" height="24" rx="2"/><rect x="24" y="12" width="4" height="16" rx="1.5"/>'),
   bw: svg('<path d="M3 6h34M7 6v31M33 6v31M15 6l2 9M25 6l-2 9" class="s"/><circle cx="20" cy="16" r="4"/><path d="M20 20v9" class="s"/>'),
 };
+const nxName = (p) => MOVE[p.mv].name + (MOVE[p.mv].load === 'pair' && p.sd !== 'B' ? (p.sd === 'R' ? '（右手）' : '（左手）') : '');
+const rkg = (id) => form.rk[id] ?? real(id).at(-1)?.kg ?? MOVE[id].kg;
 const V = {
   enter: () => `<header><h1>虛擬健身房</h1><button class="ghost" data-a="dice">隨機造型</button></header><div class="scroll">
     <label class="field">暱稱<input id="name" maxlength="10" placeholder="不要用真實姓名" value="${esc(me.name)}" autocomplete="off"><span class="note">同房間的人會看到你的暱稱、造型和正在做的動作。</span></label>
@@ -175,11 +191,20 @@ const V = {
     <footer><button class="main" data-a="enter">進入健身房</button></footer>`,
   look: () => `<header><h2>換造型</h2><button class="x" data-a="close" aria-label="關閉">✕</button></header><div class="scroll">${lookForm()}</div><footer><button class="main" data-a="close">換好了</button></footer>`,
   pick: () => {
+    if (opt.by === 'plan' && !form.only) {
+      const t = ROUTINES[form.rt], ids = [...new Set(t.list.map((x) => x[0]))].filter((id) => MOVE[id].load !== 'body');
+      return `<header><h2>跟著課表練</h2><button class="x" data-a="close" aria-label="關閉">✕</button></header><div class="scroll">${seg('by', [['move', '依動作'], ['eq', '依器材'], ['plan', '課表']], opt.by)}
+        <div class="rts" role="group">${ROUTINES.map((q, i) => `<button data-a="rt" data-v="${i}" aria-pressed="${i === form.rt}"><b>${q.name}</b><span>${q.need}</span></button>`).join('')}</div>
+        <ol class="rlist">${t.list.map(([id, n, k, h]) => `<li style="--c:${col(MOVE[id].series)}"><i></i><b>${MOVE[id].name}${h ? (h === 'R' ? '，右手' : '，左手') : ''}</b><span>${n} 下 × ${k} 組</span></li>`).join('')}</ol>
+        ${ids.map((id) => step('p-' + id, rkg(id), kgStep(MOVE[id]), '公斤', MOVE[id].name)).join('')}
+        <p class="note">${ids.length ? '重量先帶入你上次用的，沒做過就是預設值，請改成自己做得來的。' : ''}組間休息時還可以調整次數${ids.length ? '和重量' : ''}。</p></div><footer><button class="main" data-a="gort">開始練${t.name}</button></footer>`;
+    }
     const m = MOVE[form.mv], o = form.only, byEq = !o && opt.by === 'eq', ok = (x) => !o || (o.type ? x.station === o.type : x.eq === o.eq), list = MOVES.filter((x) => ok(x) && (o || (byEq ? x.eq === m.eq : x.series === form.series))), p = m.eq === 'bb' ? plates(form.kg) : null;
     return `<header><h2>${o ? (o.type ? TYPE[o.type] : EQ[o.eq]) + '可以做' : '下一個動作'}</h2><button class="x" data-a="close" aria-label="關閉">✕</button></header><div class="scroll">
       <form class="say" data-f="say"><input id="say" placeholder="直接打：十個啞鈴臥推 10 公斤" aria-label="用一句話輸入動作" autocomplete="off"><button>帶入</button></form>
-      ${o ? '<button class="link" data-a="all">看全部動作</button>' : seg('by', [['move', '依動作選'], ['eq', '依器材選']], opt.by) + (byEq ? `<div class="series eqs" role="group">${Object.keys(ICON).map((k) => `<button data-a="eq" data-v="${k}" aria-pressed="${k === m.eq}">${ICON[k]}${EQ[k]}</button>`).join('')}</div>` : `<div class="series" role="group">${SERIES.map((s) => `<button data-a="series" data-v="${s.id}" aria-pressed="${s.id === form.series}" style="--c:${s.color}"><i></i>${s.name}</button>`).join('')}</div>`)}
+      ${o ? '<button class="link" data-a="all">看全部動作</button>' : seg('by', [['move', '依動作'], ['eq', '依器材'], ['plan', '課表']], opt.by) + (byEq ? `<div class="series eqs" role="group">${Object.keys(ICON).map((k) => `<button data-a="eq" data-v="${k}" aria-pressed="${k === m.eq}">${ICON[k]}${EQ[k]}</button>`).join('')}</div>` : `<div class="series" role="group">${SERIES.map((s) => `<button data-a="series" data-v="${s.id}" aria-pressed="${s.id === form.series}" style="--c:${s.color}"><i></i>${s.name}</button>`).join('')}</div>`)}
       <div class="moves">${list.map((x) => `<button data-a="move" data-v="${x.id}" aria-pressed="${x.id === form.mv}" style="--c:${col(x.series)};--t:${x.series === 'dead' ? '#1b252c' : '#fff'}">${byEq || o ? '<i></i>' : ''}${x.name}</button>`).join('')}</div>
+      ${lastText(m.id) ? `<p class="note">${lastText(m.id)}</p>` : ''}
       ${m.load === 'pair' ? seg('sd', [['B', '雙手各一'], ['R', '只用右手'], ['L', '只用左手']], form.sd) : ''}
       ${m.load === 'body' ? '' : step('kg', form.kg, kgStep(m), '公斤', kgLabel(m))}
       ${p ? `<p class="note">${form.kg < 20 ? `用 ${p.bar} 公斤的輕槓` : '槓 20 公斤'}${p.side.length ? `，每邊掛 ${p.side.join('＋')}` : '，不掛槓片'}${p.left ? `（剩 ${p.left * 2} 公斤湊不出槓片）` : ''}</p>` : ''}
@@ -191,10 +216,15 @@ const V = {
   take: () => `<header><h2>拿${EQ[form.eq]}</h2><button class="x" data-a="close" aria-label="關閉">✕</button></header><div class="scroll">${seg('sd', [['B', '兩顆'], ['R', '一顆，右手'], ['L', '一顆，左手']], form.sd)}${step('kg', form.kg, form.eq === 'kb' ? 2 : 1, '公斤', '單顆重量')}</div><footer><button data-a="eqmoves">看能做的動作</button><button class="main" data-a="grab">拿起來</button></footer>`,
   go: () => `<div class="line"><div><b>${plan.roam ? '' : MOVE[plan.mv].name}</b><span>${plan.auto ? '角色自己練，不用你動手' : MOVE[plan.mv].eq === 'no' ? '正在走去空位' : '正在走過去準備器材'}</span></div><button data-a="stop">取消</button></div>`,
   roam: () => `<div class="line"><div><b>角色自己練</b><span id="roam">到處找器材，不計入你的成果</span></div><button data-a="stop">停下來</button></div>`,
-  ready: () => { const m = MOVE[plan.mv]; return `<div class="plan">${away(m)}<b>${m.name}</b><span>${loadText(m, plan.kg, plan.sd)}・${plan.reps} 下・第 ${setNo}／${Math.max(plan.sets, setNo)} 組</span></div>${opt.guide ? `<p class="tip">${m.tip}</p>` : ''}${camReady(m)}<footer><button data-a="other">換動作</button><button class="main" data-a="start" style="--c:${col(m.series)};--t:${m.series === 'dead' ? '#1b252c' : '#fff'}">開始（倒數 ${lead()} 秒）</button></footer>`; },
+  ready: () => { const m = MOVE[plan.mv]; return `<div class="plan">${away(m)}<b>${m.name}</b><span>${loadText(m, plan.kg, plan.sd)}・${plan.reps} 下・第 ${setNo}／${Math.max(plan.sets, setNo)} 組${plan.rn ? `・${plan.rn}` : ''}</span></div>${opt.guide ? `<p class="tip">${m.tip}</p>` : ''}${lastText(m.id) ? `<p class="last">${lastText(m.id)}</p>` : ''}${camReady(m)}<footer><button data-a="other">換動作</button><button class="main" data-a="start" style="--c:${col(m.series)};--t:${m.series === 'dead' ? '#1b252c' : '#fff'}">開始（倒數 ${lead()} 秒）</button></footer>`; },
   work: () => { const m = MOVE[plan.mv]; return `<div class="work"><svg viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="50" class="t"/><circle cx="60" cy="60" r="50" class="p" id="arc" style="stroke:${col(m.series)}"/></svg><div class="n"><b id="cnt">0</b><small id="of">／${plan.reps}</small></div></div><div class="plan"><b>${m.name}</b><span>${loadText(m, plan.kg, plan.sd)}</span></div><p class="cue" id="cue" aria-live="off"></p>${plan.cam ? '<div class="slot"></div>' : ''}<footer><button class="main" data-a="finish" style="--c:${col(m.series)};--t:${m.series === 'dead' ? '#1b252c' : '#fff'}">我做完了</button></footer>`; },
   result: () => { const m = MOVE[plan.mv]; return `<header><h2>你實際做了多少？</h2></header><div class="scroll"><p class="note">${m.name}，第 ${setNo} 組${res.cam ? `。鏡頭數到 ${res.n0} 下，數錯可以改` : ''}</p>${step('r-reps', res.reps, 1, '下', '次數')}${m.load === 'body' ? '' : step('r-kg', res.kg, kgStep(m), '公斤', kgLabel(m))}</div><footer><button data-a="skip">這組不算</button><button class="main" data-a="save" style="--c:${col(m.series)};--t:${m.series === 'dead' ? '#1b252c' : '#fff'}">記下來</button></footer>`; },
-  rest: () => { const more = setNo <= plan.sets, m = MOVE[plan.mv]; return `<div class="plan">${away(m)}<b>${more ? '休息一下' : m.name + '完成'}</b><span>休息了 <strong id="rest">0:00</strong>${more ? `，接著第 ${setNo}／${plan.sets} 組` : ''}</span></div><footer><button data-a="${more ? 'other' : 'start'}">${more ? '換動作' : '再加一組'}</button><button class="main" data-a="${more ? 'start' : 'other'}" style="--c:${col(m.series)};--t:${m.series === 'dead' ? '#1b252c' : '#fff'}">${more ? '下一組' : '選下一個動作'}</button></footer>`; },
+  rest: () => { const more = setNo <= plan.sets, m = MOVE[plan.mv], q = !more && plan.q, nx = q && q[0], end = q && !nx, c = `style="--c:${col(m.series)};--t:${m.series === 'dead' ? '#1b252c' : '#fff'}"`; return `<div class="plan">${away(m)}<b>${more ? '休息一下' : m.name + '完成'}</b><span>${more ? `接著第 ${setNo}／${plan.sets} 組` : nx ? `${plan.rn}，還有 ${q.length} 個動作` : end ? `${plan.rn}全部做完了，辛苦了！` : `做了 ${setNo - 1} 組`}</span></div>
+    <div class="rest" ${end ? "hidden" : ""}><strong id="rest">0:00</strong><div class="bar"><i id="restbar" style="background:${col(m.series)}"></i></div><span id="restmsg"></span></div>
+    ${more ? `<div class="next">${m.load === 'body' ? '' : step('n-kg', plan.kg, kgStep(m), '公斤', '下一組重量')}${step('n-reps', plan.reps, 1, '下', '下一組次數')}</div>` : ''}
+    <footer><button data-a="${more ? 'other' : 'start'}">${more ? '換動作' : '再加一組'}</button><button class="main" data-a="${more ? 'start' : nx ? 'nextq' : end ? 'open' : 'other'}" data-v="log" ${c}>${more ? '下一組' : nx ? `接著：${nxName(nx)}` : end ? '看今天的成果' : '選下一個動作'}</button></footer>`; },
+  people: () => `<header><h2>誰在場</h2><button class="x" data-a="close" aria-label="關閉">✕</button></header><div class="scroll"><ul class="log who">${[...actors.values()].map((a) => `<li style="--c:${a.s.mv && MOVE[a.s.mv] ? col(MOVE[a.s.mv].series) : 'var(--fill)'}"><i></i><div><b>${esc(a.s.n)}${a.self ? '（你）' : a.npc ? '（電腦）' : ''}</b><span>${statusOf(a, a.pr || {}) || '自由活動'}</span></div>${a.self ? '' : `<button data-a="cheer" data-v="${a.id}">幫忙加油</button>`}</li>`).join('')}</ul>
+      <p class="note">${room === '大廳' ? '大廳誰都能進。想自己練，或只跟認識的人練，就重新整理網頁，在「選擇房間」填一個代號。' : `把房間代號「${esc(room)}」告訴朋友，就能一起練。`}</p></div>`,
   log: () => {
     const t = today(), real = t.filter((r) => r.type === 'real'), auto = t.filter((r) => r.type !== 'real'), row = (r) => { const m = MOVE[r.mv]; return `<li style="--c:${col(m.series)}"><i></i><div><b>${m.name}</b><span>${loadText(m, r.kg, r.sd)}・${r.reps} 下・第 ${r.set} 組</span></div><time>${new Date(r.ts).toTimeString().slice(0, 5)}</time><button data-a="del" data-v="${log.indexOf(r)}" aria-label="刪除這筆">✕</button></li>`; };
     return `<header><h2>今天的成果</h2><button class="x" data-a="close" aria-label="關閉">✕</button></header><div class="scroll">${sum(real)}
@@ -206,9 +236,10 @@ const V = {
   set: () => `<header><h2>設定</h2><button class="x" data-a="close" aria-label="關閉">✕</button></header><div class="scroll">
       <div class="row"><h3>畫質</h3>${seg('q', [['auto', '自動'], ['high', '高'], ['low', '省效能']], opt.q)}</div>
       <div class="row"><h3>角色動作速度（每下）</h3>${seg('tempo', [[4, '慢 4 秒'], [3, '中 3 秒'], [2.2, '快 2 秒']], opt.tempo)}</div>
+      <div class="row"><h3>組間休息提醒</h3>${seg('rest', [[60, '1 分'], [90, '1 分半'], [120, '2 分'], [180, '3 分'], [0, '不提醒']], opt.rest)}</div>
       <div class="row"><h3>按開始後倒數</h3>${seg('wait', [[3, '3 秒'], [5, '5 秒'], [10, '10 秒']], opt.wait)}</div>
       <label class="check"><input type="checkbox" data-c="gest" ${opt.gest ? 'checked' : ''}><span>沒在訓練時，用鏡頭比動作打招呼</span></label>${opt.gest ? `<p class="note">${EMOTES.map((e, i) => `${e.replace('！', '')}：${HOWTO[i]}`).join('。')}。影像只在這台裝置處理，不錄影也不上傳。</p>` : ''}
-      ${[['guide', '顯示動作指引'], ['sound', '節奏提示音'], ['voice', '鏡頭計次時唸出次數'], ['npc', '人少時加入電腦陪練']].map(([k, t]) => `<label class="check"><input type="checkbox" data-o="${k}" ${opt[k] ? 'checked' : ''}><span>${t}</span></label>`).join('')}
+      ${[['guide', '顯示動作指引'], ['sound', '節奏提示音'], ['voice', '鏡頭計次時唸出次數'], ['npc', '自己開的房間人少時，加入電腦陪練']].map(([k, t]) => `<label class="check"><input type="checkbox" data-o="${k}" ${opt[k] ? 'checked' : ''}><span>${t}</span></label>`).join('')}
       <p class="note">走路：點地板，或用方向鍵、WASD。拖曳轉視角，滾輪或雙指縮放。點器材可以直接選動作。</p></div>`,
 };
 const sum = (r) => `<div class="sum"><div><b>${r.length}</b><span>組</span></div><div><b>${r.reduce((a, x) => a + x.reps, 0)}</b><span>下</span></div><div><b>${Math.round(r.reduce((a, x) => a + volume(MOVE[x.mv], x.kg, x.sd, x.reps), 0)).toLocaleString()}</b><span>公斤總重量</span></div></div>`;
@@ -229,11 +260,13 @@ const kgClamp = (v, m) => Math.min(m && m.eq === 'bb' ? 400 : 150, Math.max(m?.l
 function setNum(k, v, redraw = true) {
   if (!Number.isFinite(v)) return base2();
   if (k === 'kg') form.kg = kgClamp(v, cur === 'take' ? null : MOVE[form.mv]); else if (k === 'reps' || k === 'sets') form[k] = Math.min(k === 'reps' ? 100 : 20, Math.max(1, Math.round(v)));
+  else if (k.startsWith('p-')) form.rk[k.slice(2)] = kgClamp(v, MOVE[k.slice(2)]);
+  else if (k === 'n-reps') plan.reps = Math.min(100, Math.max(1, Math.round(v))); else if (k === 'n-kg') { plan.kg = self.s.kg = kgClamp(v, MOVE[plan.mv]); if (self.s.hd) self.s.hd = [self.s.hd[0], plan.kg, self.s.hd[2], self.s.hd[3]]; }
   else if (k === 'r-reps') res.reps = Math.min(200, Math.max(0, Math.round(v))); else if (k === 'r-kg') res.kg = kgClamp(v, MOVE[plan.mv]);
   if (redraw) base2();
 }
 const base2 = () => view(cur);
-const getNum = (k) => (k === 'r-reps' ? res.reps : k === 'r-kg' ? res.kg : form[k]);
+const getNum = (k) => (k.startsWith('p-') ? rkg(k.slice(2)) : k === 'r-reps' ? res.reps : k === 'r-kg' ? res.kg : k === 'n-kg' ? plan.kg : k === 'n-reps' ? plan.reps : form[k]);
 const chooseMove = (id) => { const m = MOVE[id], h = self.s.hd; form.mv = id; form.series = m.series; const last = log.findLast((r) => r.mv === id && r.type === 'real'); form.kg = h && h[0] === m.eq ? h[1] : last?.kg || m.kg; if (h && h[0] === m.eq && m.load === 'pair') form.sd = h[2]; };
 function openPick(only = null, sid = null) { form.only = only; form.sid = sid; const list = MOVES.filter((x) => !only || (only.type ? x.station === only.type : x.eq === only.eq)), h = self.s.hd; if (!list.some((x) => x.id === form.mv) || only) chooseMove((h && list.find((x) => x.eq === h[0]) || list[0]).id); view('pick'); }
 const act = {
@@ -242,15 +275,16 @@ const act = {
   look(d) { keepName(); me.look = { ...me.look, [d.k]: +d.v }; self.s.lk = me.look; self.av.setLook(me.look); store.set('me', me); base2(); },
   enter() {
     keepName(); if (!me.name.trim()) { toast('先取一個暱稱'); $('#name').focus(); return; } if (!$('#ok').checked) { toast('請先閱讀並勾選說明'); $('#ok').scrollIntoView({ block: 'center' }); return; }
-    const room = ($('#room').value.normalize('NFKC').trim().slice(0, 16)) || '大廳'; me.name = cleanName(me.name); self.s.n = me.name; store.set('me', me); store.set('ok', true); audio();
-    const cfg = window.GYM_FIREBASE ?? FIREBASE, came = (id, s) => { const a = actors.get('p' + id); if (a) { if (JSON.stringify(a.s.lk) !== JSON.stringify(s.lk)) a.av.setLook(s.lk); a.s = s; } else { add('p' + id, s); toast(`${s.n} 進來了`); npcs(); } head(); }, gone = (id) => { drop('p' + id); npcs(); };
+    room = ($('#room').value.normalize('NFKC').trim().slice(0, 16)) || '大廳'; me.name = cleanName(me.name); self.s.n = me.name; store.set('me', me); store.set('ok', true); audio();
+    const cfg = window.GYM_FIREBASE ?? FIREBASE, came = (id, s) => { const a = actors.get('p' + id); if (a) { if (JSON.stringify(a.s.lk) !== JSON.stringify(s.lk)) a.av.setLook(s.lk); a.s = s; gotCheer(s); } else { add('p' + id, s); toast(`${s.n} 進來了`); npcs(); } head(); }, gone = (id) => { drop('p' + id); npcs(); };
     const local = () => { net?.close(); for (const id of [...actors.keys()]) if (id[0] === 'p') gone(id.slice(1)); net = new LocalNet(room, came, gone); link = ''; head(); };
     if (cfg) { link = '連線中'; net = new FireNet(cfg, room, came, gone, (t) => { link = t === 'on' ? '' : t === 'off' ? '重新連線' : '連線中'; if (t === 'slow') toast('連線比較慢，可以先開始練'); if (t === 'fail') { toast('連不上多人伺服器，先自己練'); local(); link = '單人'; } head(); }); } else local();
     self.x = SPAWN[0] + (Math.random() - 0.5) * 2; self.z = SPAWN[1] - Math.random() * 0.8; self.tag.hidden = false; $('#room-name').textContent = room; setMode('free'); goal = { yaw: 0.35, pitch: 0.42, dist: 7.5, h: 1.1 }; npcs();
   },
   close() { base(); }, open(d) { if (d.v === 'pick') openPick(); else view(d.v); },
-  eq(d) { chooseMove(MOVES.find((m) => m.eq === d.v).id); base2(); }, series(d) { form.series = d.v; chooseMove(MOVES.find((m) => m.series === d.v).id); base2(); }, move(d) { chooseMove(d.v); base2(); }, all() { form.only = null; form.sid = null; base2(); },
-  set(d) { const v = d.k === 'tempo' || d.k === 'wait' ? +d.v : d.v; if (d.k in opt) { opt[d.k] = v; if (d.k === 'q') { opt.slow = false; quality(); } store.set('opt', opt); } else form[d.k] = v; base2(); },
+  rt(d) { form.rt = +d.v; base2(); }, gort() { const t = ROUTINES[form.rt]; queue(t.list.map(([mv, reps, sets, sd]) => ({ mv, reps, sets, kg: MOVE[mv].load === 'body' ? 0 : rkg(mv), sd: sd || 'B', auto: false, sid: null, tempo: opt.tempo })), t.name); }, nextq() { queue(plan.q, plan.rn); },
+  cheer(d) { cheer(d.v); }, eq(d) { chooseMove(MOVES.find((m) => m.eq === d.v).id); base2(); }, series(d) { form.series = d.v; chooseMove(MOVES.find((m) => m.series === d.v).id); base2(); }, move(d) { chooseMove(d.v); base2(); }, all() { form.only = null; form.sid = null; base2(); },
+  set(d) { const v = d.k === 'tempo' || d.k === 'wait' || d.k === 'rest' ? +d.v : d.v; if (d.k in opt) { opt[d.k] = v; if (d.k === 'q') { opt.slow = false; quality(); } store.set('opt', opt); } else form[d.k] = v; base2(); },
   inc(d) { setNum(d.k, getNum(d.k) + +d.s); }, dec(d) { setNum(d.k, getNum(d.k) - +d.s); },
   go() { const m = MOVE[form.mv]; go({ mv: m.id, kg: m.load === 'body' ? 0 : form.kg, reps: form.reps, sets: form.sets, sd: m.load === 'pair' ? form.sd : 'B', auto: form.auto, sid: form.sid, tempo: opt.tempo }); },
   stop: stopSelf, start, finish, save() { saveSet(true); }, skip() { saveSet(false); }, other() { openPick(); }, roam,
@@ -338,6 +372,7 @@ function simulate(dt) {
   for (const k in idleBars) idleBars[k].visible = !busy.has(+k);
   net?.tick(self.s); return now;
 }
+let peopleAt = 0, peopleH = '';
 function hud(now) {
   camTick(now);
   if (cur === 'work') {
@@ -346,8 +381,13 @@ function hud(now) {
     cnt.textContent = n; $('#of').textContent = left > 0 ? '秒' : `／${plan.reps}`; cue.textContent = text; $('#arc').style.strokeDashoffset = left > 0 ? arc : arc * (1 - (pr.cam ? Math.min(1, pr.n / plan.reps) : pr.done ? 1 : (pr.n + pr.u) / plan.reps));
     if (b && b !== beat) { beat = b; beep(b === 'done' ? 990 : b === 'go' ? 880 : b[0] === 'c' ? 520 : b.endsWith('0') ? 660 : 440, b === 'done' ? 0.4 : 0.09); }
   }
-  if (cur === 'rest') { const s = Math.floor((now - restAt) / 1000), t = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`, e = $('#rest'); if (e.textContent !== t) e.textContent = t; }
+  if (mode === 'rest') {
+    const n = Math.floor((now - restAt) / 1000), goal = opt.rest, f = (x) => `${Math.floor(x / 60)}:${String(x % 60).padStart(2, '0')}`, over = goal && n >= goal, e = $('#rest');
+    if (over && !restBeep) { restBeep = true; if ((setNo <= plan.sets || plan.q?.length) && n < goal + 3) { beep(880, 0.35); if (opt.voice) speak(setNo <= plan.sets ? '休息好了，下一組' : `休息好了，接著${nxName(plan.q[0])}`); } }
+    if (cur === 'rest') { const t = goal && !over ? f(goal - n) : f(n), g = !goal ? '已休息' : over ? '休息夠了，準備好就開始' : '還可以休息'; if (e.textContent !== t) e.textContent = t; if ($('#restmsg').textContent !== g) $('#restmsg').textContent = g; $('#restbar').style.width = `${goal ? Math.min(100, (now - restAt) / goal / 10) : 0}%`; }
+  }
   if (cur === 'roam') { const t = statusOf(self, self.pr) || '正在走去下一個器材'; if ($('#roam').textContent !== t) $('#roam').textContent = t; }
+  if (cur === 'people' && now - peopleAt > 1000) { peopleAt = now; const h = V.people(); if (h !== peopleH) { peopleH = h; view('people'); } }
   prompt();
 }
 let lastMode = '';

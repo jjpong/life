@@ -10,7 +10,7 @@ const KIND = {
 export const kindOf = (m) => (m.id === 'bb_rdl' ? 'rdl' : m.id === 'bw_push' ? 'push' : m.series);
 export class Counter {
   constructor(m, side, goal = 0) { this.goal = goal; this.k = kindOf(m); this.K = KIND[this.k]; this.side = side; this.bar = m.id === 'bb_bench'; this.reset(); }
-  reset() { this.n = 0; this.v = null; this.low = false; this.was = !this.bar && this.k !== 'push'; this.up = this.k === 'push'; this.fresh = -1e9; this.good = 0; this.max = 0; this.arm = 0; this.t = 0; this.ph = this.K.flip ? 0 : 0; this.at = 0; this.move = 0; this.warn = '看不到人'; this.hint = ''; this.lh = 0; this.ll = 0; this.top = null; this.tor = 0; this.half = null; this.fa = this.fs = 0; this.big = 0; }
+  reset() { this.n = 0; this.v = null; this.low = false; this.was = !this.bar && this.k !== 'push'; this.up = this.k === 'push'; this.fresh = -1e9; this.good = 0; this.max = 0; this.arm = 0; this.t = 0; this.ph = this.K.flip ? 0 : 0; this.at = 0; this.move = 0; this.warn = '看不到人'; this.hint = ''; this.lh = 0; this.ll = 0; this.top = null; this.tor = 0; this.half = null; this.fa = this.fs = 0; this.big = 0; this.odd = 0; this.deps = 0; this.deep = 9; }
   // 回傳是否剛完成一下
   push(p, t) {
     const dt = this.t ? Math.min(500, Math.max(1, t - this.t)) : 80; this.t = t;
@@ -43,12 +43,16 @@ export class Counter {
       this.hint = this.k === 'press' && Math.min(...arms.map((a) => Y(a[0]))) - this.arm * 0.5 < 0 ? '手舉高會出鏡，鏡頭往上仰或退後一點' : this.arm < 0.22 ? '可以再靠近鏡頭一點，會數得比較準' : '';
       if (this.k === 'pull') { v = -v; this.wy = arms.reduce((s, a) => s + Y(a[2]), 0) / arms.length; if (v > 0.35) { this.low = false; this.lh = 0; this.v = null; this.ph = 0; this.warn = ''; return false; } }   // 手在肩膀下面＝還沒抓槓
     }
-    this.warn = ''; const old = this.v; this.v = old === null ? v : old + (v - old) * (1 - Math.exp(-dt / 70)); if (old !== null && Math.abs(this.v - old) > 0.012 * dt / 80) this.move = t;
+    this.warn = ''; const old = this.v;
+    if (legs && old !== null && Math.abs(v - this.raw) > 0.16 + dt * 0.0009) { this.odd += dt; if (this.odd < 420) return false; } this.odd = 0; this.raw = v;   // 一下子跳很遠是骨架認錯，不是動作；連續跳同一邊才相信
+ this.v = old === null ? v : old + (v - old) * (1 - Math.exp(-dt / 70)); if (old !== null && Math.abs(this.v - old) > 0.012 * dt / 80) this.move = t;
     const K = this.K, h = cl((this.v - K.a) / (K.b - K.a)); this.ph = K.flip ? 1 - h : h;
-    if (this.v < K.lo) { this.ll += dt; this.lh = 0; if (this.ll > 90 && !this.low && this.was) { this.low = true; this.lt = t; this.ly = this.wy; } if (this.low && this.k === 'pull') this.ly = this.wy; } else if (this.v > K.hi) {
-      this.lh += dt; this.ll = 0; if (this.lh > (this.k === 'push' && !this.was ? 200 : 90)) { this.was = true; const slip = this.k === 'pull' && Math.abs(this.wy - this.ly) > this.arm * 0.4; if (this.low) { this.low = false; const end = this.k === 'dead' && this.goal && this.n >= this.goal && t - this.lt > 1800;   // 放下槓再站起來，不算
-        if (!slip && !end && t - this.at > 500) { this.at = t; this.n++; return true; } } }
-    } else { this.ll = 0; this.lh = 0; }
+    if (this.low) this.deep = Math.min(this.deep, this.v);
+    if (this.v < K.lo) { this.ll += dt; this.lh = 0; if (this.ll > (legs ? 120 : 90) && !this.low && this.was) { this.low = true; this.lt = t; this.deep = this.v; this.ly = this.wy; } if (this.low && this.k === 'pull') this.ly = this.wy; } else if (this.v > K.hi) {
+      this.lh += dt; this.ll = 0; if (this.lh > (this.k === 'push' && !this.was ? 200 : legs ? 130 : 90)) { this.was = true; const slip = this.k === 'pull' && Math.abs(this.wy - this.ly) > this.arm * 0.4; if (this.low) { this.low = false; const end = this.k === 'dead' && this.goal && this.n >= this.goal && t - this.lt > 1800;   // 放下槓再站起來，不算
+        const dep = K.hi - this.deep, tiny = legs && this.deps && dep < this.deps * 0.5;   // 站直後晃一下、調整姿勢，比前幾下淺很多就不算
+        if (!slip && !end && !tiny && t - this.at > (legs ? 900 : 500) && (!legs || t - this.lt > 350)) { this.deps = this.deps ? this.deps * 0.7 + dep * 0.3 : dep; this.at = t; this.n++; return true; } } }
+    } else if (legs) { this.ll = Math.max(0, this.ll - dt); this.lh = Math.max(0, this.lh - dt); } else { this.ll = 0; this.lh = 0; }
     return false;
   }
 }

@@ -65,3 +65,10 @@ body:not([data-view=free]) :is(#dock>.main,#roamb,#float){display:none}
 @media(max-width:720px){#mini{left:10px;top:calc(66px + env(safe-area-inset-top));width:104px}}
 .eqs circle{fill:var(--ink);stroke:none}@media(max-width:720px){#sheet[data-v=pick]{max-height:76dvh}}
 #emo small{display:block;font-size:13px;font-weight:500;color:var(--mute);margin-top:1px}#emo div button{line-height:1.25}
+.rest{padding:0 20px 12px;display:grid;grid-template-columns:auto 1fr;gap:4px 14px;align-items:center}.rest strong{font:700 44px/1 Num,sans-serif;font-variant-numeric:tabular-nums;grid-row:span 2}.rest .bar{height:8px;border-radius:4px;background:var(--fill);overflow:hidden;align-self:end}.rest .bar i{display:block;height:100%;width:0}.rest span{font-size:15px;color:var(--mute);align-self:start}
+.next{padding:0 20px 14px;display:grid;gap:8px}.last{padding:0 20px 12px;font-size:15px;color:var(--mute)}
+.rts{display:grid;grid-template-columns:1fr 1fr;gap:6px}.rts button{display:grid;gap:2px;text-align:left;padding:10px 14px}.rts span{font-size:13px;font-weight:500;opacity:.75}.rts [aria-pressed=true]{background:var(--ink)!important;color:#fff}
+.rlist{list-style:none;margin:0;padding:0;display:grid;gap:8px}.rlist li{display:grid;grid-template-columns:11px 1fr auto;gap:10px;align-items:center;font-size:16px}.rlist i{width:11px;height:11px;border-radius:50%;background:var(--c)}.rlist span{color:var(--mute);font-size:15px;font-variant-numeric:tabular-nums}
+.who li button{font-size:15px;padding:0 14px;min-height:44px;width:auto}
+#top #where{background:var(--ink)}#where:hover{filter:brightness(1.2)}.log.who button{width:auto;padding:0 14px;margin:0;background:var(--fill)}.log.who li{grid-template-columns:auto 1fr auto}
+.rest[hidden]{display:none}

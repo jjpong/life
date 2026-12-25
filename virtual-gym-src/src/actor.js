@@ -1,5 +1,5 @@
 import { Avatar } from './avatar.js';
-import { MOVE, P, lerpPose, movePose, readyPose, repCurve, LEAD, emotePose, sitBase, EM_MS } from './moves.js';
+import { MOVE, P, lerpPose, movePose, readyPose, repCurve, LEAD, emotePose, sitBase, restPose, REST_N, EM_MS } from './moves.js';
 import { STATIONS } from './gym.js';
 const ease = (t) => { t = Math.min(1, Math.max(0, t)); return t * t * (3 - 2 * t); };
 const turn = (a, b, k) => { let d = ((b - a + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI; return a + d * k; };
@@ -32,9 +32,9 @@ export class Actor {
     // 目標姿勢
     const pr = this.progress(now); let sub, pose, k = 0; const em = s.em && s.act !== 'pick' && now >= s.em[1] - 500 && now - s.em[1] < EM_MS ? s.em[0] : null;
     if (at) {
-      if (s.act === 'work' && !pr.done && now >= s.t0) { sub = 'work'; if (pr.cam) this.ph = (this.ph || 0) + ((remote ? s.ph : this.ph2 ?? s.ph) - (this.ph || 0)) * (1 - Math.exp(-dt * (remote ? 3.5 : 14))); pose = movePose(m, pr.cam ? this.ph : repCurve(pr.u), s.sd); k = 1; } else { sub = 'ready'; pose = em === null ? readyPose(m, s.sd) : emotePose(['bench', 'flat', 'seat'].includes(m.station) ? sitBase() : P({ ...{ lf: [0.13, 0.08, 0], rf: [-0.13, 0.08, 0] } }), em, now); }
+      if (s.act === 'work' && !pr.done && now >= s.t0) { sub = 'work'; if (pr.cam) this.ph = (this.ph || 0) + ((remote ? s.ph : this.ph2 ?? s.ph) - (this.ph || 0)) * (1 - Math.exp(-dt * (remote ? 3.5 : 14))); pose = movePose(m, pr.cam ? this.ph : repCurve(pr.u), s.sd); k = 1; } else { sub = 'ready'; if (s.act === 'work' && now < s.t0) pose = readyPose(m, s.sd); else if (em === null) { const i = Math.floor(now / 5200 + (s.sid || 0) * 0.37) % REST_N; sub = 'rest' + i; pose = restPose(m, i, now); } else pose = emotePose(['bench', 'flat', 'seat'].includes(m.station) ? sitBase() : P({ ...{ lf: [0.13, 0.08, 0], rf: [-0.13, 0.08, 0] } }), em, now); }
     } else { sub = 'free'; pose = this.freePose(dt, moving, now); if (em !== null) pose = emotePose(pose, em, now); }
-    if (em !== null && sub !== 'work') { sub += 'em' + em; if (s.hd && !(this.sp > 0.3 && !at)) pose.drop = 1; }
+    if (em !== null && sub !== 'work' && !(s.act === 'work' && now < s.t0)) { sub += 'em' + em; if (s.hd && !(this.sp > 0.3 && !at)) pose.drop = 1; }
     const key = sub + (at ? s.sid : '');
     if (key !== this.sub) { this.from = this.last; this.fg = [this.g.position.x, this.g.position.z, this.g.rotation.y, this.k]; this.cut = this.sub ? now : -1e9; this.sub = key; this.bl = em === null ? 850 : 380; }
     const b = ease((now - this.cut) / (this.bl || 850)), tx = at ? st.x : this.x, tz = at ? st.z : this.z, tr = at ? st.ry : this.r;

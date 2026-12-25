@@ -133,6 +133,17 @@ export function emotePose(o, i, now) {
   else o.rh = [-0.36 + w * 0.15, y + 0.43, z + 0.1];
   return o;
 }
+// 還沒開始和組間休息：器材放地上，站著喘口氣，臥推椅上就坐起來。每幾秒換一個小動作
+export const REST_N = 3;
+export function restPose(m, i, now) {
+  const sit = ['bench', 'flat', 'seat'].includes(m.station), b = Math.sin(now / 620) * 0.008, o = sit ? sitBase() : P({ ...feet(0.13) }); o.drop = 1; o.th += 0.04 + b; o.hip = [0, o.hip[1] + b * 0.5, o.hip[2]];
+  const y = o.hip[1] + SH, z = o.hip[2], w = Math.sin(now / 260);
+  if (sit) { o.lh = [0.2, 0.66, 0.3]; o.rh = [-0.2, 0.66, 0.3]; o.lp = [1, -0.3, -0.6]; o.rp = [-1, -0.3, -0.6]; }
+  if (i === 1) { o.rh = [-0.09, y + 0.24, z + 0.17 + w * 0.012]; o.rp = [-1, -0.7, 0.3]; o.head = -0.12; }                         // 擦汗
+  if (i === 2) { o.lh = [-0.2, y - 0.1, z + 0.3]; o.rh = [0.03, y - 0.13, z + 0.36]; o.lp = [0.6, -0.2, 1]; o.rp = [-1, -0.8, 0]; }   // 手臂橫過胸前伸展
+  if (i === 0 && !sit) { o.lh = [0.2, o.hip[1] + 0.06, z + 0.02]; o.rh = [-0.2, o.hip[1] + 0.06, z + 0.02]; o.lp = [1, 0.1, -0.5]; o.rp = [-1, 0.1, -0.5]; }   // 手叉腰
+  return o;
+}
 export function repCurve(u) {                           // 一下的節奏：去程、停一下、回程
   const s = (x) => x * x * (3 - 2 * x);
   return u < 0.44 ? s(u / 0.44) : u < 0.52 ? 1 : u < 0.94 ? 1 - s((u - 0.52) / 0.42) : 0;
@@ -175,3 +186,11 @@ export function parse(text) {
   if (ser === 'pull' && kg && best.load === 'body') best = MOVE.pu_weight;
   return { move: best.id, kg, reps, sets, side: has(/左手/) ? 'L' : has(/右手|單手/) ? 'R' : null };
 }
+
+// 課表：[動作, 每組幾下, 幾組, 哪隻手]
+export const ROUTINES = [
+  { name: '徒手入門', need: '不用器材', list: [['bw_squat', 10, 2], ['bw_push', 6, 2], ['bw_squat', 12, 1], ['bw_push', 6, 1]] },
+  { name: '啞鈴全身', need: '啞鈴', list: [['db_squat', 10, 3], ['db_press', 8, 3], ['db_dead', 10, 3], ['bw_push', 8, 2]] },
+  { name: '壺鈴全身', need: '壺鈴', list: [['kb_goblet', 10, 3], ['kb_dead', 10, 3], ['kb_press', 6, 2, 'R'], ['kb_press', 6, 2, 'L']] },
+  { name: '槓鈴三項', need: '槓鈴、深蹲架、臥推椅', list: [['bb_back', 5, 3], ['bb_bench', 5, 3], ['bb_dead', 5, 2]] },
+];
