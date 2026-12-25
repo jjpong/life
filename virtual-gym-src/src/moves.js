@@ -35,6 +35,12 @@ const squat = {
   sides(t) { const th = mix(0.03, 0.55, t), hip = [0, mix(0.92, 0.5, t), 0.04 - 0.46 * Math.sin(th)], s = at(hip, th, SH, 0);
     return P({ hip, th, ...pair([0, s[1] - 0.57, s[2] + 0.02], 0.29), ...feet(0.16), ...knees(0.3, 0, 1) }); },
 };
+squat.air = (t) => {                                     // 徒手：蹲下時手往前伸，幫忙平衡
+  const th = mix(0.02, 0.5, t), hip = [0, mix(0.955, 0.46, t), 0.01 - 0.5 * Math.sin(th)], s = at(hip, th, SH - 0.02, 0), a = mix(0.05, 1.5, Math.min(1, t * 1.25));
+  return P({ hip, th, head: 0.1 * t, ...pair([0, s[1] - 0.57 * Math.cos(a), s[2] + 0.57 * Math.sin(a)], mix(0.25, 0.17, t)), ...poles(0.6, -0.6, -0.4), ...feet(0.17), ...knees(0.42, 0, 1) }); };
+const push = (t) => {                                    // 伏地挺身：腳尖不動，身體一直線上下
+  const a = mix(0.34, 0.085, t), th = Math.PI / 2 - a, z0 = -0.75, hip = [0, 0.17 + 0.886 * Math.sin(a), z0 + 0.886 * Math.cos(a)];
+  return P({ hip, th, head: th - 0.3, ...pair([0, 0.055, 0.53], 0.27), ...poles(0.75, 0.35, -0.8), ...feet(0.08, 0.17, z0), lt: 1.4, rt: 1.4, ...knees(0.05, -1, 0) }); };
 const dead = {
   bar(u) { const t = 1 - u, th = mix(0.0, 1.08, t), hip = [0, mix(0.925, 0.58, t ** 1.15), mix(0, -0.3, t)];
     return P({ hip, th, head: 0.35 * t, ...pair(hang(hip, th, 0.3, 0.12), 0.3), ...poles(0.2, 0, -1), ...feet(0.13), ...knees(0.18, 0, 1), dz: 1 }); },
@@ -66,12 +72,13 @@ export const SERIES = [
   { id: 'squat', name: '深蹲', color: '#c93427' }, { id: 'bench', name: '臥推', color: '#2560b4' },
   { id: 'dead', name: '硬舉', color: '#d99a0b' }, { id: 'press', name: '肩推', color: '#28804c' },
   { id: 'pull', name: '引體向上', color: '#66737d' }];
-export const EQ = { db: '啞鈴', kb: '壺鈴', bb: '槓鈴', bw: '單槓' };
+export const EQ = { db: '啞鈴', kb: '壺鈴', bb: '槓鈴', bw: '單槓', no: '徒手' };
 
 const SQ = ['吸氣，屁股往後坐下去', '吐氣，腳掌踩穩站起來'], BP = ['吸氣，慢慢放到胸前', '吐氣，往上推'];
 const DL = ['吐氣，腳推地站直', '吸氣，屁股往後放回去'], OP = ['吐氣，往頭頂推', '吸氣，慢慢放回肩膀'], PU = ['吐氣，把胸口拉向單槓', '吸氣，慢慢放下來'];
-// load：pair＝一手一顆（可改單手）；one＝一顆雙手握；bar＝槓鈴；body／add／assist＝引體向上
+// load：pair＝一手一顆（可改單手）；one＝一顆雙手握；bar＝槓鈴；body＝徒手；add／assist＝引體向上加重、輔助
 export const MOVES = [
+  ['bw_squat', '徒手深蹲', 'squat', 'no', 'body', 'floor', squat.air, SQ, '腳跟踩穩，膝蓋朝腳尖方向，手往前伸幫忙平衡。', 0],
   ['bb_back', '槓鈴背蹲舉', 'squat', 'bb', 'bar', 'rack', squat.back, SQ, '槓放在上背，不要壓在脖子上。膝蓋朝腳尖方向。', 40],
   ['bb_front', '槓鈴前蹲舉', 'squat', 'bb', 'bar', 'rack', squat.front, SQ, '手肘抬高，槓靠在肩膀前側，上身盡量挺直。', 30],
   ['db_squat', '啞鈴深蹲', 'squat', 'db', 'pair', 'floor', squat.sides, SQ, '啞鈴垂在身體兩側，背打直。', 10],
@@ -79,6 +86,7 @@ export const MOVES = [
   ['bb_bench', '槓鈴臥推', 'bench', 'bb', 'bar', 'bench', bench.bar, BP, '肩胛往後夾，雙腳踩地，手腕打直。', 30],
   ['db_bench', '啞鈴臥推', 'bench', 'db', 'pair', 'flat', bench.db, BP, '手肘不要張到跟肩膀一樣高。', 10],
   ['kb_bench', '壺鈴臥推', 'bench', 'kb', 'pair', 'flat', bench.db, BP, '壺鈴靠在前臂外側，手腕打直。', 8],
+  ['bw_push', '伏地挺身', 'bench', 'no', 'body', 'floor', push, ['吸氣，胸口慢慢靠近地面', '吐氣，把地板推開'], '頭到腳跟一直線，屁股不要翹起或塌下去。太難就改成膝蓋著地。', 0],
   ['bb_dead', '槓鈴傳統硬舉', 'dead', 'bb', 'bar', 'platform', dead.bar, DL, '槓貼近小腿，背打直，先踩地再站起來。', 50],
   ['bb_rdl', '槓鈴羅馬尼亞硬舉', 'dead', 'bb', 'bar', 'platform', dead.rdl, ['吸氣，屁股往後推', '吐氣，髖部往前站直'], '膝蓋微彎就好，槓沿著大腿往下滑。', 40],
   ['db_dead', '啞鈴硬舉', 'dead', 'db', 'pair', 'floor', dead.sides, DL, '啞鈴貼近腿側，背打直。', 12],
@@ -142,15 +150,15 @@ export function parse(text) {
   if (kg === null && lb !== null) kg = Math.round(lb * 0.4536 * 2) / 2;
   const reps = num(/(\d+)(?:下|次|個|reps?)/), sets = num(/(\d+)(?:組|sets?)/);
   const has = (r) => r.test(s);
-  const ser = has(/臥推/) ? 'bench' : has(/硬舉|rdl/) ? 'dead' : has(/引體|單槓|拉單/) ? 'pull' : has(/肩推|推舉|肩上推/) ? 'press' : has(/深蹲|蹲舉|前蹲|背蹲|高腳杯|蹲/) ? 'squat' : null;
+  const ser = has(/臥推|伏地挺身|俯臥撐/) ? 'bench' : has(/硬舉|rdl/) ? 'dead' : has(/引體|單槓|拉單/) ? 'pull' : has(/肩推|推舉|肩上推/) ? 'press' : has(/深蹲|蹲舉|前蹲|背蹲|高腳杯|蹲/) ? 'squat' : null;
   if (!ser) return null;
-  const eq = has(/啞鈴/) ? 'db' : has(/壺鈴/) ? 'kb' : has(/槓鈴/) ? 'bb' : null;
+  const eq = has(/啞鈴/) ? 'db' : has(/壺鈴/) ? 'kb' : has(/槓鈴/) ? 'bb' : has(/徒手|自重|伏地挺身|俯臥撐/) || (ser === 'squat' && kg === null) ? 'no' : null;
   const hint = [[/前蹲/, 'bb_front'], [/背蹲/, 'bb_back'], [/高腳杯/, 'kb_goblet'], [/羅馬尼亞|rdl/, 'bb_rdl'], [/坐/, 'db_press_sit'], [/反握/, 'pu_under'], [/對握/, 'pu_neutral'], [/負重|加重/, 'pu_weight'], [/輔助|彈力帶/, 'pu_assist']];
   let best = null, top = -1;
   for (const m of MOVES) {
     if (m.series !== ser) continue;
-    let v = 0; if (eq && m.eq === eq) v += 5; if (eq && m.eq !== eq && m.eq !== 'bw') v -= 5;
-    for (const [r, id] of hint) if (has(r) && id === m.id) v += 3;
+    let v = 0; if (eq && m.eq === eq) v += 5; if (eq ? m.eq !== eq && m.eq !== 'bw' : m.eq === 'no') v -= 5;
+    for (const [r, id] of hint) if (has(r) && id === m.id) v += 11;
     if (v > top) { top = v; best = m; }
   }
   if (ser === 'pull' && kg && best.load === 'body') best = MOVE.pu_weight;

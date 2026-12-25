@@ -7,12 +7,12 @@ import { LocalNet, EMOTES, cleanName } from './net.js';
 import { FireNet } from './firenet.js';
 import { FIREBASE } from './config.js';
 import { Cam } from './cam.js';
-import { PLACE } from './count.js';
+import { placeText, placeHelp } from './place.js';
 
 const $ = (s, r = document) => r.querySelector(s), esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const store = { get(k, d) { try { return JSON.parse(localStorage.getItem('gym.' + k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('gym.' + k, JSON.stringify(v)); } catch { /* 無痕模式存不了就算了 */ } } };
 const me = store.get('me', null) || { name: '', look: { ...randomLook(), build: 1 } }; me.look = cleanLook(me.look);
-const opt = { q: 'auto', guide: true, sound: true, npc: true, voice: true, cam: false, wait: 5, tempo: 3, ...store.get('opt', {}) };
+const opt = { q: 'auto', guide: true, sound: true, npc: true, voice: true, cam: false, place: true, wait: 5, tempo: 3, ...store.get('opt', {}) };
 let log = store.get('log', []); if (!Array.isArray(log)) log = [];
 const day = (t) => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 const today = () => log.filter((r) => day(r.ts) === day(Date.now()) && MOVE[r.mv]);
@@ -93,7 +93,7 @@ function npcs() {
 }
 
 // ───── 自己的訓練流程 ─────
-const setMode = (m) => { mode = m; if (m === 'free' || m === 'roam') camera_.stop(); view(m === 'free' ? null : m); head(); };
+const setMode = (m) => { mode = m; if (m === 'free' || m === 'roam') camera_.stop(); tryCam(); view(m === 'free' ? null : m); head(); };
 function stopSelf() { self.job = (self.job || 0) + 1; self.life = (self.life || 0) + 1; self.s.au = false; leave(self); plan = null; setMode('free'); }
 async function go(p) {
   self.life = (self.life || 0) + 1; plan = p; if (p.auto) camera_.stop(); else if (opt.cam) camera_.start(); setNo = 1; self.drive = 0; setMode('go'); follow();
@@ -101,8 +101,10 @@ async function go(p) {
   if (await travel(self, p) && plan === p) setMode('ready');
 }
 // 攝影機計次
-const camera_ = new Cam((s, t) => { if (s === 'error') toast(t); if (mode === 'ready' && cur === 'ready') view('ready'); });
+const camera_ = new Cam((s, t) => { if (s === 'error') toast(t); if (s === 'on') tryCam(); if (mode === 'ready' && cur === 'ready') view('ready'); });
 const camOn = () => camera_.state === 'on';
+const tryCam = () => { if (mode === 'ready' && camOn()) camera_.count(MOVE[plan.mv], self.s.sd, plan.reps); };   // 還沒開始就先檢查看不看得清楚，方便調整鏡頭
+const lead = () => (opt.cam && plan.mv === 'bw_push' ? Math.max(10, opt.wait) : opt.wait);                    // 伏地挺身要時間從鏡頭前走回去趴好
 const speak = (n) => { if (!opt.voice || !window.speechSynthesis) return; const u = new SpeechSynthesisUtterance(String(n)); u.lang = 'zh-TW'; u.rate = 1.25; speechSynthesis.cancel(); speechSynthesis.speak(u); };
 camera_.onRep = (n) => { if (mode !== 'work' || !plan.cam) return; self.s.cn = n; beep(n === plan.reps ? 990 : 720, n === plan.reps ? 0.4 : 0.1); speak(n); };
 function camTick(now) {
@@ -113,7 +115,7 @@ function camTick(now) {
   if (c.n >= plan.reps && c.t - Math.max(c.move, c.at) > 3500) finish();                // 做滿又停下來，自動收尾
 }
 function roam() { plan = { roam: true }; setMode('roam'); follow(); autoTrain(self, () => ({ ...randomPlan(), auto: true }), (q, i) => record(q, i, q.reps, q.kg, 'auto')); }
-function start() { audio(); plan.cam = opt.cam && camOn(); if (plan.cam) camera_.count(MOVE[plan.mv], self.s.sd, plan.reps); begin(self, { ...plan, tempo: opt.tempo }, opt.wait * 1000); startAt = self.s.t0; beat = ''; setMode('work'); follow(true); lock(true); }
+function start() { audio(); plan.cam = opt.cam && camOn(); if (plan.cam) camera_.count(MOVE[plan.mv], self.s.sd, plan.reps); begin(self, { ...plan, tempo: opt.tempo }, lead() * 1000); startAt = self.s.t0; beat = ''; setMode('work'); follow(true); lock(true); }
 function finish() {
   const pr = self.progress(Date.now()); lock(false); camera_.count(null); self.s.act = 'ready';
   res = { reps: plan.cam ? pr.n : pr.done || pr.n === 0 ? plan.reps : pr.n, cam: plan.cam, kg: plan.kg, sec: Math.max(0, Math.round((Date.now() - startAt) / 1000)) }; res.n0 = res.reps; setMode('result');
@@ -127,7 +129,7 @@ let ac = null, beat = ''; const audio = () => { try { ac ??= new AudioContext();
 const beep = (f, d = 0.09) => { if (!ac || !opt.sound) return; const o = ac.createOscillator(), g = ac.createGain(), t = ac.currentTime; o.frequency.value = f; g.gain.setValueAtTime(0.12, t); g.gain.exponentialRampToValueAtTime(0.001, t + d); o.connect(g).connect(ac.destination); o.start(t); o.stop(t + d); };
 
 // ───── 介面 ─────
-let form = { series: 'squat', mv: 'bb_back', kg: 40, reps: 10, sets: 3, sd: 'B', auto: false, sid: null, only: null }, cur = null, toastT = 0;
+let form = { series: 'squat', mv: 'bw_squat', kg: 5, reps: 10, sets: 3, sd: 'B', auto: false, sid: null, only: null }, cur = null, toastT = 0;
 const toast = (t) => { const e = $('#toast'); e.textContent = t; e.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => e.classList.remove('on'), 2600); };
 const col = (id) => SERIES.find((s) => s.id === id).color;
 const step = (k, v, s, unit, label) => `<div class="step"><span>${label}</span><button data-a="dec" data-k="${k}" data-s="${s}" aria-label="${label}減少">−</button><input id="f-${k}" data-k="${k}" inputmode="decimal" value="${v}" aria-label="${label}"><em>${unit}</em><button data-a="inc" data-k="${k}" data-s="${s}" aria-label="${label}增加">+</button></div>`;
@@ -143,7 +145,7 @@ const lookForm = () => `
   <div class="row"><h3>上衣</h3>${chips('top')}${swatch('topColor')}</div>
   <div class="row"><h3>褲子</h3>${chips('bottom')}${swatch('bottomColor')}</div><div class="row"><h3>鞋子</h3>${swatch('shoeColor')}</div>`;
 
-const camReady = (m) => { const s = camera_.state; return `<div class="camrow"><label class="check"><input type="checkbox" data-c="cam" ${opt.cam ? 'checked' : ''}><span>用鏡頭幫我數</span></label>${opt.cam ? `${s === 'on' || s === 'load' ? '<div class="slot"></div>' : ''}<p class="note">${s === 'error' ? esc(camera_.text) + ' <button class="link" data-a="camretry">再試一次</button>' : PLACE[m.series] + '。影像只在這台裝置處理，不錄影也不上傳。計次可能會數錯，做完可以改。'}</p>` : ''}</div>`; };
+const camReady = (m) => { const s = camera_.state; return `<div class="camrow"><label class="check"><input type="checkbox" data-c="cam" ${opt.cam ? 'checked' : ''}><span>用鏡頭幫我數</span></label>${opt.cam ? `${s === 'on' || s === 'load' ? '<div class="slot"></div>' : ''}${s === 'error' ? `<p class="note">${esc(camera_.text)} <button class="link" data-a="camretry">再試一次</button></p>` : ''}<p class="note">${placeText(m) + '。影像只在這台裝置處理，不錄影也不上傳。計次可能會數錯，做完可以改。'}</p><details class="place" data-t="place" ${opt.place ? 'open' : ''}><summary>鏡頭怎麼擺</summary>${placeHelp(m)}</details>` : ''}</div>`; };
 const V = {
   enter: () => `<header><h1>虛擬健身房</h1><button class="ghost" data-a="dice">隨機造型</button></header><div class="scroll">
     <label class="field">暱稱<input id="name" maxlength="10" placeholder="不要用真實姓名" value="${esc(me.name)}" autocomplete="off"><span class="note">同房間的人會看到你的暱稱、造型和正在做的動作。</span></label>
@@ -162,14 +164,14 @@ const V = {
       ${m.load === 'body' ? '' : step('kg', form.kg, kgStep(m), '公斤', kgLabel(m))}
       ${p ? `<p class="note">${form.kg < 20 ? `用 ${p.bar} 公斤的輕槓` : '槓 20 公斤'}${p.side.length ? `，每邊掛 ${p.side.join('＋')}` : '，不掛槓片'}${p.left ? `（剩 ${p.left * 2} 公斤湊不出槓片）` : ''}</p>` : ''}
       <div class="two">${step('reps', form.reps, 1, '下', '每組')}${step('sets', form.sets, 1, '組', '共')}</div>
-      ${m.series === 'bench' ? '<p class="note warn">臥推請找人在旁保護，或使用有護桿的架子。</p>' : ''}
+      ${m.series === 'bench' && m.load !== 'body' ? '<p class="note warn">臥推請找人在旁保護，或使用有護桿的架子。</p>' : ''}
       <label class="check"><input type="checkbox" data-k="auto" ${form.auto ? 'checked' : ''}><span>只讓角色練，我不做（紀錄會標成「自動」）</span></label></div>
       <footer><button class="main" data-a="go" style="--c:${col(m.series)};--t:${m.series === 'dead' ? '#1b252c' : '#fff'}">${form.auto ? '讓角色去練' : '走過去就位'}</button></footer>`;
   },
   take: () => `<header><h2>拿${EQ[form.eq]}</h2><button class="x" data-a="close" aria-label="關閉">✕</button></header><div class="scroll">${seg('sd', [['B', '兩顆'], ['R', '一顆，右手'], ['L', '一顆，左手']], form.sd)}${step('kg', form.kg, form.eq === 'kb' ? 2 : 1, '公斤', '單顆重量')}</div><footer><button data-a="eqmoves">看能做的動作</button><button class="main" data-a="grab">拿起來</button></footer>`,
-  go: () => `<div class="line"><div><b>${plan.roam ? '' : MOVE[plan.mv].name}</b><span>${plan.auto ? '角色自己練，不用你動手' : '正在走過去準備器材'}</span></div><button data-a="stop">取消</button></div>`,
+  go: () => `<div class="line"><div><b>${plan.roam ? '' : MOVE[plan.mv].name}</b><span>${plan.auto ? '角色自己練，不用你動手' : MOVE[plan.mv].eq === 'no' ? '正在走去空位' : '正在走過去準備器材'}</span></div><button data-a="stop">取消</button></div>`,
   roam: () => `<div class="line"><div><b>角色自己練</b><span id="roam">到處找器材，不計入你的成果</span></div><button data-a="stop">停下來</button></div>`,
-  ready: () => { const m = MOVE[plan.mv]; return `<div class="plan"><b>${m.name}</b><span>${loadText(m, plan.kg, plan.sd)}・${plan.reps} 下・第 ${setNo}／${Math.max(plan.sets, setNo)} 組</span></div>${opt.guide ? `<p class="tip">${m.tip}</p>` : ''}${camReady(m)}<footer><button data-a="other">換動作</button><button class="main" data-a="start" style="--c:${col(m.series)};--t:${m.series === 'dead' ? '#1b252c' : '#fff'}">開始（倒數 ${opt.wait} 秒）</button></footer>`; },
+  ready: () => { const m = MOVE[plan.mv]; return `<div class="plan"><b>${m.name}</b><span>${loadText(m, plan.kg, plan.sd)}・${plan.reps} 下・第 ${setNo}／${Math.max(plan.sets, setNo)} 組</span></div>${opt.guide ? `<p class="tip">${m.tip}</p>` : ''}${camReady(m)}<footer><button data-a="other">換動作</button><button class="main" data-a="start" style="--c:${col(m.series)};--t:${m.series === 'dead' ? '#1b252c' : '#fff'}">開始（倒數 ${lead()} 秒）</button></footer>`; },
   work: () => { const m = MOVE[plan.mv]; return `<div class="work"><svg viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="50" class="t"/><circle cx="60" cy="60" r="50" class="p" id="arc" style="stroke:${col(m.series)}"/></svg><div class="n"><b id="cnt">0</b><small id="of">／${plan.reps}</small></div></div><div class="plan"><b>${m.name}</b><span>${loadText(m, plan.kg, plan.sd)}</span></div><p class="cue" id="cue" aria-live="off"></p>${plan.cam ? '<div class="slot"></div>' : ''}<footer><button class="main" data-a="finish" style="--c:${col(m.series)};--t:${m.series === 'dead' ? '#1b252c' : '#fff'}">我做完了</button></footer>`; },
   result: () => { const m = MOVE[plan.mv]; return `<header><h2>你實際做了多少？</h2></header><div class="scroll"><p class="note">${m.name}，第 ${setNo} 組${res.cam ? `。鏡頭數到 ${res.n0} 下，數錯可以改` : ''}</p>${step('r-reps', res.reps, 1, '下', '次數')}${m.load === 'body' ? '' : step('r-kg', res.kg, kgStep(m), '公斤', kgLabel(m))}</div><footer><button data-a="skip">這組不算</button><button class="main" data-a="save" style="--c:${col(m.series)};--t:${m.series === 'dead' ? '#1b252c' : '#fff'}">記下來</button></footer>`; },
   rest: () => { const more = setNo <= plan.sets, m = MOVE[plan.mv]; return `<div class="plan"><b>${more ? '休息一下' : m.name + '完成'}</b><span>休息了 <strong id="rest">0:00</strong>${more ? `，接著第 ${setNo}／${plan.sets} 組` : ''}</span></div><footer><button data-a="${more ? 'other' : 'start'}">${more ? '換動作' : '再加一組'}</button><button class="main" data-a="${more ? 'start' : 'other'}" style="--c:${col(m.series)};--t:${m.series === 'dead' ? '#1b252c' : '#fff'}">${more ? '下一組' : '選下一個動作'}</button></footer>`; },
@@ -189,6 +191,7 @@ const V = {
       <p class="note">走路：點地板，或用方向鍵、WASD。拖曳轉視角，滾輪或雙指縮放。點器材可以直接選動作。</p></div>`,
 };
 const sum = (r) => `<div class="sum"><div><b>${r.length}</b><span>組</span></div><div><b>${r.reduce((a, x) => a + x.reps, 0)}</b><span>下</span></div><div><b>${Math.round(r.reduce((a, x) => a + volume(MOVE[x.mv], x.kg, x.sd, x.reps), 0)).toLocaleString()}</b><span>公斤總重量</span></div></div>`;
+document.addEventListener('toggle', (e) => { if (e.target.dataset?.t === 'place' && e.target.isConnected && e.target.open !== opt.place) { opt.place = e.target.open; store.set('opt', opt); } }, true);
 function view(k) {
   const same = cur === k, e = $('#sheet'), y = same ? $('.scroll', e)?.scrollTop : 0; cur = k; e.hidden = !k; e.dataset.v = k || ''; if (k) { e.innerHTML = V[k](); const s = $('.scroll', e); if (s && y) s.scrollTop = y; $('.slot', e)?.append(camera_.box); if (camera_.st) camera_.video.play().catch(() => {}); }
   document.body.dataset.view = k || 'free'; measure();
@@ -287,7 +290,7 @@ function tap(e) {
   for (const eq of ['db', 'kb']) if (Math.abs(hit.x - SHELF[eq].x) < 2 && hit.z > 7) { form.eq = eq; form.kg = eq === 'kb' ? 8 : 5; form.sd = 'B'; return view('take'); }
   if (Math.abs(hit.x) > ROOM.x || Math.abs(hit.z) > ROOM.z) return; self.job = (self.job || 0) + 1; self.s.act = 'idle'; self.s.sid = null; const to = nearestFree(hit.x, hit.z); ring.position.set(to[0], 0.03, to[1]); ring.visible = true; self.walk(route([self.x, self.z], to), () => { ring.visible = false; });
 }
-function follow(now) { const st = STATIONS[self.s.sid]; if (now && st) { const lie = MOVE[self.s.mv]?.series === 'bench', wide = innerWidth > innerHeight; goal = { yaw: st.ry + (st.type === 'bar' ? -0.45 : lie ? 0.95 : st.type === 'rack' ? 0.3 : 0.6), pitch: lie ? 0.3 : 0.1, dist: (st.type === 'bar' ? 4.7 : 3.9) * (wide ? 1 : 1.15), h: st.type === 'bar' ? 1.5 : lie ? 0.72 : 1.02 }; } else goal = { ...goal, pitch: 0.36, dist: 6.2, h: 1.1 }; }
+function follow(now) { const st = STATIONS[self.s.sid]; if (now && st) { const lie = MOVE[self.s.mv]?.series === 'bench', flat = self.s.mv === 'bw_push', wide = innerWidth > innerHeight; goal = { yaw: st.ry + (st.type === 'bar' ? -0.45 : lie ? 0.95 : st.type === 'rack' ? 0.3 : 0.6), pitch: lie ? 0.3 : 0.1, dist: (st.type === 'bar' ? 4.7 : 3.9) * (wide ? 1 : 1.15), h: st.type === 'bar' ? 1.5 : flat ? 0.5 : lie ? 0.72 : 1.02 }; } else goal = { ...goal, pitch: 0.36, dist: 6.2, h: 1.1 }; }
 let near = null;
 function drive(dt) {
   self.drive = 0; if (mode !== 'free') return;
@@ -332,13 +335,13 @@ function camera(dt) {
   if (mode === 'ready' && lastMode !== 'ready') follow(true); if (mode === 'free' && lastMode !== 'free' && lastMode !== 'enter') follow(); lastMode = mode;
   if (mode === 'enter' || cur === 'look') { const w = innerWidth > innerHeight; if (mode === 'enter') { goal.dist = w ? 3.1 : 5.7; goal.h = w ? 0.95 : 0.88; } else if (!w) { goal.dist = 5.7; goal.h = 0.88; goal.pitch = 0.1; } }
   let dy = goal.yaw - cv.yaw; dy = ((dy + Math.PI) % 6.2832 + 6.2832) % 6.2832 - Math.PI; cv.yaw += dy * K; cv.pitch += (goal.pitch - cv.pitch) * K; cv.dist += (goal.dist - cv.dist) * k; cv.h += (goal.h - cv.h) * k; cv.tx += (p.x - cv.tx) * K; cv.tz += (p.z - cv.tz) * K; cv.ox += (inset[0] - cv.ox) * k; cv.oy += (inset[1] - cv.oy) * k;
-  const lz = STATIONS[self.s.sid] && MOVE[self.s.mv]?.series === 'bench' && self.s.act !== 'idle' ? -0.35 : 0, far = cv.dist * (mode === 'enter' || cur === 'look' ? 1 : 1 + cv.oy / innerHeight * 1.3), c = Math.cos(cv.pitch) * far;
+  const lz = STATIONS[self.s.sid] && MOVE[self.s.mv]?.series === 'bench' && self.s.mv !== 'bw_push' && self.s.act !== 'idle' ? -0.35 : 0, far = cv.dist * (mode === 'enter' || cur === 'look' ? 1 : 1 + cv.oy / innerHeight * 1.3), c = Math.cos(cv.pitch) * far;
   cam.position.set(cv.tx + Math.sin(cv.yaw) * c, Math.min(4.6, Math.max(0.25, cv.h + Math.sin(cv.pitch) * far)), cv.tz + lz + Math.cos(cv.yaw) * c); cam.position.z = Math.max(-ROOM.z + 0.3, cam.position.z); cam.lookAt(cv.tx, cv.h, cv.tz + lz);
   cam.setViewOffset(innerWidth, innerHeight, cv.ox, cv.oy, innerWidth, innerHeight); sun.position.set(cv.tx + 4, 9, cv.tz + 5); sun.target.position.set(cv.tx, 0, cv.tz);
 }
 function tags(now) {
   for (const a of actors.values()) {
-    if (a.tag.hidden) continue; const at = a.last?.th < -1 && a.s.act !== 'idle', hang = a.last?.hip[1] > 1.1; v3.set(a.g.position.x, at ? 1.45 : hang ? 2.75 : 2.0, a.g.position.z); const d = v3.distanceTo(cam.position); v3.project(cam);
+    if (a.tag.hidden) continue; const at = a.last?.th < -1 && a.s.act !== 'idle', prone = a.last?.th > 1 && a.s.mv === 'bw_push' && a.s.act !== 'idle', hang = a.last?.hip[1] > 1.1; v3.set(a.g.position.x, prone ? 1.05 : at ? 1.45 : hang ? 2.75 : 2.0, a.g.position.z); const d = v3.distanceTo(cam.position); v3.project(cam);
     const on = v3.z < 1 && Math.abs(v3.x) < 1.1 && Math.abs(v3.y) < 1.1 && d < 16; a.tag.style.display = on ? '' : 'none'; if (!on) continue;
     a.tag.style.transform = `translate(-50%,-100%) translate(${((v3.x + 1) / 2 * innerWidth).toFixed(1)}px,${((1 - v3.y) / 2 * innerHeight).toFixed(1)}px)`; a.tag.style.zIndex = 1000 - Math.round(d * 10);
     const [i, b, s] = a.tag.children, e = a.s.em && now - a.s.em[1] < 3500 && now >= a.s.em[1] - 5000 ? EMOTES[a.s.em[0]] : '', t = a.self || d > 9 ? '' : statusOf(a, a.pr);
