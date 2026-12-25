@@ -22,7 +22,8 @@ const rnd = (a) => a[Math.floor(Math.random() * a.length)];
 // ───── 場景 ─────
 const canvas = $('#c');
 let renderer;
-try { renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' }); }
+const NODRAW = location.hash === '#nodraw';   // 測試用：沒有 3D 的瀏覽器也能檢查連線
+try { renderer = NODRAW ? { shadowMap: {}, domElement: canvas, setPixelRatio() {}, getPixelRatio: () => 1, setSize() {}, getSize: (v) => v.set(innerWidth, innerHeight), render() {} } : new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' }); }
 catch { $('#nogl').hidden = false; throw new Error('no webgl'); }
 renderer.shadowMap.type = T.PCFShadowMap;
 const scene = new T.Scene(); scene.background = new T.Color('#cfe0e3');
@@ -355,4 +356,5 @@ document.addEventListener('visibilitychange', () => { last = performance.now(); 
 addEventListener('resize', () => { size(); measure(); });
 new ResizeObserver(measure).observe($('#sheet'));
 quality(); view('enter'); head(); measure(); cv.ox = inset[0]; cv.oy = inset[1]; cv.tx = self.x; cv.tz = self.z; self.r = 0.45; requestAnimationFrame(frame);
+if (NODRAW) setInterval(() => { document.title = '測試 ' + JSON.stringify([...actors].filter(([, a]) => a !== self).map(([k, a]) => [k.slice(-6), a.s.n, a.s.act, a.s.mv, a.s.kg, a.s.cn, +a.s.x?.toFixed?.(1), +a.s.z?.toFixed?.(1)])); }, 1000);
 if (location.hash === '#test') Object.assign(window, { gym: { self, actors, act, go, form, opt, goal: (g) => Object.assign(goal, g), cv, camera_, get net() { return net; }, STATIONS, MOVES, parse, get mode() { return mode; }, get plan() { return plan; }, get log() { return log; }, renderer, travel, begin, route } });
