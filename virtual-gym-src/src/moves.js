@@ -7,7 +7,7 @@ export function P(o = {}) {
   return { hip: [0, 0.93, 0], th: 0.02, head: 0,
     lh: [0.245, 0.81, 0.04], rh: [-0.245, 0.81, 0.04], lp: [0.35, -0.2, -1], rp: [-0.35, -0.2, -1],
     lf: [0.11, 0.08, 0], rf: [-0.11, 0.08, 0], lt: 0, rt: 0, lk: [0.12, 0, 1], rk: [-0.12, 0, 1],
-    dz: 0, bd: [0, -1, 0], ...o };
+    dz: 0, bd: [0, -1, 0], drop: 0, thumb: 0, ...o };
 }
 export function lerpPose(a, b, t) {
   const o = {};
@@ -121,6 +121,17 @@ export function readyPose(m, side) {
   if (m.station === 'seat') { const p = movePose(m, 0, side); return { ...p, ...pair([0, 0.74, 0.22], 0.2), dz: 0, bd: [0, -1, 0], ...poles(0.5, -0.2, -1) }; }
   if (m.load === 'one') return P({ ...pair([0, 0.8, 0.15], 0.05), ...poles(0.6, 0, -1) });
   return P({ ...feet(0.13) });
+}
+// 打招呼：0 加油、1 讚、2 拍手、3 嗨。o 是下半身的姿勢，手的高度跟著肩膀走
+export const EM_MS = 3000;
+export const sitBase = () => P({ ...SIT, th: 0 });
+export function emotePose(o, i, now) {
+  const y = o.hip[1] + SH * Math.cos(o.th), z = o.hip[2] + SH * Math.sin(o.th), w = Math.sin(now / 120), v = Math.sin(now / 130); o = { ...o, lp: [1, -0.6, -0.2], rp: [-1, -0.6, -0.2] };
+  if (i === 0) { o.lh = [0.27, y + 0.42 + w * 0.12, z + 0.06]; o.rh = [-0.27, y + 0.42 - w * 0.12, z + 0.06]; }
+  else if (i === 1) { o.rh = [-0.24, y - 0.04, z + 0.43 + Math.max(0, w) * 0.05]; o.rp = [-0.5, -1, -0.2]; o.thumb = 1; }
+  else if (i === 2) { const d = 0.035 + Math.abs(v) * 0.15; o.lh = [d, y - 0.08, z + 0.36]; o.rh = [-d, y - 0.08, z + 0.36]; }
+  else o.rh = [-0.36 + w * 0.15, y + 0.43, z + 0.1];
+  return o;
 }
 export function repCurve(u) {                           // 一下的節奏：去程、停一下、回程
   const s = (x) => x * x * (3 - 2 * x);

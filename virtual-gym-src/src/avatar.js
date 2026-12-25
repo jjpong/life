@@ -74,6 +74,7 @@ export class Avatar {
       mesh(s + 'th', cap(lg * 1.14, lg * 0.86, THIGH), mt.bot);
       if (l.bottom === 1) { mesh(s + 'kn', cap(lg * 0.87, lg * 0.98, 0.075, true, false), mt.bot); mesh(s + 'sh', cap(lg * 0.74, lg * 0.52, SHIN), mt.skin); mesh(s + 'so', cap(lg * 0.6, lg * 0.6, 0.1), mt.sole); }
       else mesh(s + 'sh', cap(lg * 0.88, lg * 0.7, SHIN - 0.015), mt.bot);
+      if (s === 'r') { const t = mesh('tm', cap(0.017, 0.015, 0.075), mt.skin); t.visible = false; }
       const ft = P[s + 'ft'] = new T.Group(); this.g.add(ft);
       mesh('', loft([[-0.058, 0.044, 0.125, 0.045], [-0.03, 0.05, 0.13, 0.045], [0.0, 0.045, 0.09, 0.015], [0.03, 0.043, 0.056, -0.012]], 14), mt.shoe, ft);
       mesh('', loft([[-0.078, 0.046, 0.13, 0.045], [-0.054, 0.052, 0.136, 0.045]], 14), mt.sole, ft);
@@ -129,6 +130,7 @@ export class Avatar {
       if (P[q + 'so']) { P[q + 'so'].position.copy(B); P[q + 'so'].rotation.set(0, 0, 0); }
       const ft = P[q + 'ft']; ft.position.copy(B); ft.rotation.set(p[q + 't'], d * 0.18, 0, 'YXZ'); hand['k' + q] = C.clone();
     }
+    P.tm.visible = p.thumb > 0.5; if (P.tm.visible) { P.tm.position.copy(hand.r); P.tm.position.y += 0.025; }
     const it = this.it, I = this.items; if (!it) return;
     if (it.eq === 'bb') { A.addVectors(hand.l, hand.r).multiplyScalar(0.5); if (rack) A.lerpVectors(B.set(...rack), A.clone(), k); I[0].position.copy(A); }
     else if (it.eq === 'db' || it.eq === 'kb') {
@@ -136,6 +138,7 @@ export class Avatar {
       list.forEach(([q, d], i) => {
         const o = I[i]; if (q === 'm') o.position.addVectors(hand.l, hand.r).multiplyScalar(0.5); else o.position.copy(hand[q]);
         if (it.eq === 'db') { o.rotation.set(0, p.dz * Math.PI / 2, 0); if (q !== 'm') o.position.y -= 0.01; }
+        if (p.drop > 0.5) { if (!o.geometry.boundingBox) o.geometry.computeBoundingBox(); o.quaternion.identity(); o.position.set(q === 'm' ? 0 : d * 0.36, 0.015 - o.geometry.boundingBox.min.y, q === 'm' ? 0.34 : 0.12); return; }   // 打招呼時先放地上
         else { A.set(p.bd[0] + (q === 'm' ? 0 : d * 0.45 * (1 + p.bd[1])), p.bd[1], p.bd[2]).normalize(); o.quaternion.setFromUnitVectors(B.set(0, -1, 0), A); }
       });
     } else if (it.load === 'add') {

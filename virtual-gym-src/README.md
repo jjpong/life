@@ -10,6 +10,7 @@ npm run build
 - `moves.js`：動作資料與姿勢　`gym.js`：場地與器材位置　`avatar.js`：角色造型
 - `count.js`：鏡頭計次規則　`pose.worker.js`、`cam.js`：骨架辨識與攝影機
 - `place.js`：鏡頭擺放建議（文字與示意圖，圖由動作姿勢自動畫）
+- `gesture.js`：沒在訓練時，用鏡頭認打招呼動作
 - `firenet.js`、`config.js`：多人連線（Firebase 即時資料庫，匿名登入）　`net.js`：資料檢查與連不上時的備用模式
 - `database.rules.json`：資料庫安全規則。改了這個檔案，要到 Firebase 主控台的「規則」貼上並發布才會生效
 

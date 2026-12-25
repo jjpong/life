@@ -29,8 +29,8 @@ export class Cam {
   got({ p, at, asp, ms }) {
     this.ms = ms; this.at = Date.now(); if (p) this.seen = this.at; const c = this.counter; if (c) c.asp = asp; const hit = c?.push(p, at), g = this.cv.getContext('2d'), H = 240, W = Math.round(H * asp); if (this.cv.width !== W) { this.cv.width = W; this.cv.height = H; } g.clearRect(0, 0, W, H);
     this.box.style.aspectRatio = asp;
-    if (p) { g.lineWidth = 5; g.lineCap = 'round'; g.strokeStyle = c && !c.warn && (c.live || !/再靠近|會出鏡/.test(c.hint)) ? '#7be0a5' : '#ffd27a'; g.beginPath(); for (const [a, b] of LINES) if (p[a * 3 + 2] > 0.45 && p[b * 3 + 2] > 0.45) { g.moveTo(p[a * 3] * H, p[a * 3 + 1] * H); g.lineTo(p[b * 3] * H, p[b * 3 + 1] * H); } g.stroke(); }
-    this.say(c ? c.warn || (c.live ? '' : c.hint) : p ? '' : '看不到人'); if (hit && c.live) this.onRep?.(c.n);
+    if (p) { g.lineWidth = 5; g.lineCap = 'round'; g.strokeStyle = !c ? '#7be0a5' : c && !c.warn && (c.live || !/再靠近|會出鏡/.test(c.hint)) ? '#7be0a5' : '#ffd27a'; g.beginPath(); for (const [a, b] of LINES) if (p[a * 3 + 2] > 0.45 && p[b * 3 + 2] > 0.45) { g.moveTo(p[a * 3] * H, p[a * 3 + 1] * H); g.lineTo(p[b * 3] * H, p[b * 3 + 1] * H); } g.stroke(); }
+    if (!c) this.onPose?.(p, at); this.say(c ? c.warn || (c.live ? '' : c.hint) : p ? '' : '看不到人'); if (hit && c.live) this.onRep?.(c.n);
   }
   count(m, side, goal) { this.counter = m ? new Counter(m, side, goal) : null; }
   stop() { this.run = (this.run || 0) + 1; for (const s of [this.st, this.clone]) (s?.getTracks?.() || (s ? [s] : [])).forEach((t) => t.stop()); this.st = this.clone = null; this.video.srcObject = null; this.counter = null; if (this.state !== 'off') this.set('off'); }
