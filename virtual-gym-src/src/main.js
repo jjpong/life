@@ -387,7 +387,7 @@ function hud(now) {
     if (cur === 'rest') { const t = goal && !over ? f(goal - n) : f(n), g = !goal ? '已休息' : over ? '休息夠了，準備好就開始' : '還可以休息'; if (e.textContent !== t) e.textContent = t; if ($('#restmsg').textContent !== g) $('#restmsg').textContent = g; $('#restbar').style.width = `${goal ? Math.min(100, (now - restAt) / goal / 10) : 0}%`; }
   }
   if (cur === 'roam') { const t = statusOf(self, self.pr) || '正在走去下一個器材'; if ($('#roam').textContent !== t) $('#roam').textContent = t; }
-  if (cur === 'people' && now - peopleAt > 1000) { peopleAt = now; const h = V.people(); if (h !== peopleH) { peopleH = h; view('people'); } }
+  if (cur === 'people' && now - peopleAt > 1000) { peopleAt = now; const ids = [...actors.keys()].join(), li = document.querySelectorAll('.who li'); if (ids !== peopleH || li.length !== actors.size) { peopleH = ids; view('people'); } else [...actors.values()].forEach((x, i) => { const t = statusOf(x, x.pr || {}) || '自由活動', e = $('span', li[i]); if (e.textContent !== t) { e.textContent = t; li[i].style.setProperty('--c', x.s.mv && MOVE[x.s.mv] ? col(MOVE[x.s.mv].series) : 'var(--fill)'); } }); }
   prompt();
 }
 let lastMode = '';
