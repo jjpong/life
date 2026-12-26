@@ -1,17 +1,18 @@
 // 傳來的資料檢查，以及備用的「同一台電腦、不同分頁」連線（正式的多人連線在 firenet.js）
 import { MOVE } from './moves.js';
+import { DRINKS } from './items.js';
 import { cleanLook } from './avatar.js';
 import { STATIONS, ROOM } from './gym.js';
-export const EMOTES = ['加油！', '讚！', '拍手', '嗨'];
+export const EMOTES = ['加油！', '讚！', '拍手', '嗨', '乾杯！'];   // 前四個可以用鏡頭比，乾杯是坐在休息區才有
 export const cleanName = (s) => String(s ?? '').normalize('NFKC').replace(/[\p{C}<>&"'`]/gu, '').trim().slice(0, 10) || '神秘人';
 const num = (v, a, b, d = a) => (Number.isFinite(v) ? Math.min(b, Math.max(a, v)) : d);
 // 別人傳來的資料一律檢查過才用
 export function cleanState(s) {
   if (!s || typeof s !== 'object') return null;
-  const act = ['idle', 'pick', 'ready', 'work'].includes(s.act) ? s.act : 'idle', sd = ['B', 'L', 'R'].includes(s.sd) ? s.sd : 'B';
+  const act = ['idle', 'pick', 'ready', 'work', 'sit'].includes(s.act) ? s.act : 'idle', sd = ['B', 'L', 'R'].includes(s.sd) ? s.sd : 'B';
   const mv = Object.hasOwn(MOVE, s.mv) ? s.mv : null, sid = Number.isInteger(s.sid) && STATIONS[s.sid] ? s.sid : null;
-  const hd = Array.isArray(s.hd) && ['db', 'kb'].includes(s.hd[0]) ? [s.hd[0], num(s.hd[1], 1, 500), ['B', 'L', 'R'].includes(s.hd[2]) ? s.hd[2] : 'B', s.hd[3] === 'one' ? 'one' : 'pair'] : null;
-  return { n: cleanName(s.n), lk: cleanLook(s.lk), x: num(s.x, -ROOM.x, ROOM.x, 0), z: num(s.z, -ROOM.z, ROOM.z, 0), r: num(s.r, -99, 99, 0), act: mv && sid !== null ? act : act === 'pick' ? act : 'idle', mv, sid, sd, hd, kg: num(s.kg, 0, 500), tg: Math.round(num(s.tg, 1, 3600)), tp: num(s.tp, 1, 10, 3), t0: num(s.t0, 0, 1e15), ct: num(s.ct, 0, 1e15), au: !!s.au, cm: !!s.cm, cn: Math.round(num(s.cn, 0, 3600)), ph: num(s.ph, 0, 1),
+  const lounge = STATIONS[sid]?.type === 'lounge', hd = Array.isArray(s.hd) && s.hd[0] === 'dk' ? ['dk', Math.round(num(s.hd[1], 0, DRINKS.length - 1)), 'R', 'one'] : Array.isArray(s.hd) && ['db', 'kb'].includes(s.hd[0]) ? [s.hd[0], num(s.hd[1], 1, 500), ['B', 'L', 'R'].includes(s.hd[2]) ? s.hd[2] : 'B', s.hd[3] === 'one' ? 'one' : 'pair'] : null;
+  return { n: cleanName(s.n), lk: cleanLook(s.lk), x: num(s.x, -ROOM.x, ROOM.x, 0), z: num(s.z, -ROOM.z, ROOM.z, 0), r: num(s.r, -99, 99, 0), act: act === 'sit' ? (lounge ? act : 'idle') : mv && sid !== null && !lounge ? act : act === 'pick' ? act : 'idle', mv, sid, sd, hd, kg: num(s.kg, 0, 500), tg: Math.round(num(s.tg, 1, 3600)), tp: num(s.tp, 1, 10, 3), t0: num(s.t0, 0, 1e15), ct: num(s.ct, 0, 1e15), au: !!s.au, cm: !!s.cm, cn: Math.round(num(s.cn, 0, 3600)), ph: num(s.ph, 0, 1),
     em: Array.isArray(s.em) && EMOTES[s.em[0]] ? [s.em[0], num(s.em[1], 0, 1e15), /^[a-z0-9]{6}$/.test(s.em[2]) ? s.em[2] : ''] : null };
 }
 export class LocalNet {

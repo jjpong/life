@@ -1,6 +1,6 @@
 import * as T from 'three';
 import { DIM } from './moves.js';
-import { paint, barGeo, dbGeo, kbGeo, plateGeo } from './items.js';
+import { paint, barGeo, dbGeo, kbGeo, plateGeo, drinkGeo } from './items.js';
 
 export const LOOK = {
   body: ['女', '男', '不指定'], build: ['纖細', '標準', '壯碩'],
@@ -116,7 +116,8 @@ export class Avatar {
     this.itemKey = key; this.it = it; for (const o of this.items) this.g.remove(o); this.items = [];
     if (!it) return;
     const add = (g, mat = paint) => { const o = new T.Mesh(g, mat); o.castShadow = this.cast; this.items.push(o); this.g.add(o); return o; };
-    if (it.eq === 'bb') add(barGeo(it.kg, it.full));
+    if (it.eq === 'dk') add(drinkGeo(it.kg));
+    else if (it.eq === 'bb') add(barGeo(it.kg, it.full));
     else if (it.eq === 'db' || it.eq === 'kb') { const g = (it.eq === 'db' ? dbGeo : kbGeo)(it.kg); add(g); if (it.load === 'pair' && it.side === 'B') add(g); }
     else if (it.load === 'add') { add(plateGeo(it.kg)); add(new T.CylinderGeometry(0.006, 0.006, 1, 5), beltMat); add(new T.CylinderGeometry(0.006, 0.006, 1, 5), beltMat); }
     else if (it.load === 'assist') { add(new T.CylinderGeometry(0.018, 0.018, 1, 6), bandMat); }
@@ -149,7 +150,10 @@ export class Avatar {
     }
     const tm = p.thumb > 0.5; P.tm.scale.setScalar(tm ? 1 : 0); if (tm) { P.tm.position.copy(hand.r); P.tm.position.y += 0.025; }
     const it = this.it, I = this.items; if (!it) return;
-    if (it.eq === 'bb') { A.addVectors(hand.l, hand.r).multiplyScalar(0.5); if (rack) A.lerpVectors(B.set(...rack), A.clone(), k); I[0].position.copy(A); }
+    if (it.eq === 'dk') {                                // 杯子平常是直的，靠近嘴巴才傾斜；珍珠奶茶用吸管，不用傾斜
+      const w = (v) => Math.min(1, Math.max(0, v)), y = hand.r.y - hy, z = hand.r.z - hz, tilt = it.kg === 3 ? 0 : w((y - 0.42) / 0.16) * w((0.38 - z) / 0.1) * w((0.8 - y) / 0.1);
+      I[0].position.set(hand.r.x + 0.01, hand.r.y + 0.015, hand.r.z + 0.045); I[0].rotation.set(-tilt * (it.kg < 2 ? 1.85 : 0.95), 0, 0);
+    } else if (it.eq === 'bb') { A.addVectors(hand.l, hand.r).multiplyScalar(0.5); if (rack) A.lerpVectors(B.set(...rack), A.clone(), k); I[0].position.copy(A); }
     else if (it.eq === 'db' || it.eq === 'kb') {
       const list = it.load === 'one' ? [['m', 0]] : it.side === 'B' ? [['l', 1], ['r', -1]] : it.side === 'L' ? [['l', 1]] : [['r', -1]];
       list.forEach(([q, d], i) => {

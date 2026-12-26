@@ -14,9 +14,15 @@ for (const x of [3.6, 6.7]) for (const z of [-1.2, 1.7]) st('flat', x, z, 0, x +
 for (const x of [3.6, 6.7]) st('seat', x, 4.4, 0, x + 0.95, 4.7, null);
 for (const x of [-5.4, -2.7, 0]) for (const z of [-1.4, 1.2, 3.8]) st('floor', x, z, 0, x, z, null);
 for (const x of [8.3, 9.65, 11]) st('tread', x, 6.2, Math.PI, x, 7.75, null);
+// 休息區：在入口旁邊的角落。每個座位也是一個位置，排在最後面，才不會影響原本的編號
+const seat = (x, z, ry, ax, az) => st('lounge', x, z, ry, ax, az, null);
+for (const z of [6.3, 7.1]) seat(-12.4, z, H, -11.62, z);
+for (const x of [-11.45, -10.65, -9.85]) seat(x, 7.98, Math.PI, x, 7.2);
+for (const z of [5.95, 6.75]) seat(-9.3, z, -H, -8.65, z);
+export const FRIDGE = { x: -12.6, z: 5.25, ap: [-11.85, 5.3] };
 export const SHELF = { db: { x: 2.6, z: 7.5, ap: [2.6, 6.55], name: '啞鈴架' }, kb: { x: -3.6, z: 7.5, ap: [-3.6, 6.55], name: '壺鈴架' } };
-export const TYPE = { rack: '深蹲架', bench: '臥推架', platform: '硬舉台', bar: '單槓', flat: '平椅', seat: '靠背椅', floor: '自由區', tread: '跑步機' };
-export const SPAWN = [-9.6, 6.6];
+export const TYPE = { rack: '深蹲架', bench: '臥推架', platform: '硬舉台', bar: '單槓', flat: '平椅', seat: '靠背椅', floor: '自由區', tread: '跑步機', lounge: '休息區' };
+export const SPAWN = [-7.2, 6];
 
 // 走路用的格子地圖
 const C = 0.2, W = Math.round((ROOM.x * 2) / C), D = Math.round((ROOM.z * 2) / C), wall = new Uint8Array(W * D);
@@ -27,6 +33,7 @@ for (const s of STATIONS) {
   if (s.type === 'tread') block(s.x, s.z, 0.42, 0.95);
   if (s.type === 'platform') block(s.x + 0.13, s.z, 0.3, 1.1); if (s.type === 'flat' || s.type === 'seat') block(s.x, s.z - 0.2, 0.3, 0.65);
 }
+block(-12.5, 6.7, 0.42, 0.85, 0.16); block(-10.65, 8.05, 1.25, 0.42, 0.16); block(-10.65, 6.35, 0.4, 0.3, 0.14); for (const z of [5.95, 6.75]) block(-9.3, z, 0.22, 0.22, 0.12); block(FRIDGE.x, FRIDGE.z, 0.3, 0.38, 0.2); block(-12.5, 8.05, 0.5, 0.45, 0.1);
 block(11.2, 0.05, 0.35, 3.2); block(SHELF.db.x, 7.65, 2.1, 0.45); block(SHELF.kb.x, 7.65, 1.6, 0.45);
 for (let j = 0; j < D; j++) for (let i = 0; i < W; i++) if (i < 2 || j < 2 || i > W - 3 || j > D - 3) wall[j * W + i] = 1;
 export const free = (x, z) => { const [i, j] = cell(x, z); return i >= 0 && j >= 0 && i < W && j < D && !wall[j * W + i]; };
@@ -126,8 +133,21 @@ export function buildGym(scene) {
   const kc = ['#8b969c', '#c7568a', '#2560b4', '#e0a81c', '#7a4f9c', '#28804c', '#d9661f'];
   [[0.35, 7.45, 0.105], [0.75, 7.65, 0.09], [1.12, 7.85, 0.075]].forEach(([y, z, r], j) => { for (let i = 0; i < 7; i++) { const x = SHELF.kb.x - 1.25 + (i * 2.5) / 6; b.add(new T.SphereGeometry(r, 10, 8), kc[(i + j * 2) % 7], x, y + r + 0.02, z).add(new T.TorusGeometry(r * 0.55, 0.012, 5, 10), '#39434a', x, y + r * 2.1 + 0.03, z); } });
   // 小東西：盆栽、飲水機、長椅
-  for (const [x, z] of [[-12.2, -7.7], [12.2, -7.7], [-6.4, 7.7], [6.4, 7.7]]) { b.cyl('#e9edee', 0.24, 0.45, x, 0.22, z, 0, 0, 0, 14, 0.29); for (let i = 0; i < 9; i++) { const a = i * 0.7; b.add(new T.ConeGeometry(0.09, 0.95, 4), i % 2 ? '#2f7d55' : '#3f9a68', x + Math.cos(a) * 0.16, 0.85 + (i % 3) * 0.08, z + Math.sin(a) * 0.16, Math.sin(a) * 0.4, 0, -Math.cos(a) * 0.4); } }
-  b.box('#eef2f3', 0.42, 1.15, 0.4, -12.5, 0.57, 6.2).cyl('#9fd0e6', 0.17, 0.42, -12.5, 1.36, 6.2).box(wood, 0.4, 0.07, 1.8, -12.4, 0.45, 7.7 - 3.2 + 4.0 - 3.6);
+  for (const [x, z] of [[-12.2, -7.7], [12.2, -7.7], [-12.45, 8.1], [6.4, 7.7]]) { b.cyl('#e9edee', 0.24, 0.45, x, 0.22, z, 0, 0, 0, 14, 0.29); for (let i = 0; i < 9; i++) { const a = i * 0.7; b.add(new T.ConeGeometry(0.09, 0.95, 4), i % 2 ? '#2f7d55' : '#3f9a68', x + Math.cos(a) * 0.16, 0.85 + (i % 3) * 0.08, z + Math.sin(a) * 0.16, Math.sin(a) * 0.4, 0, -Math.cos(a) * 0.4); } }
+  b.box('#eef2f3', 0.4, 1.15, 0.42, -12.6, 0.57, 4.45).cyl('#9fd0e6', 0.17, 0.42, -12.6, 1.36, 4.45);
+  // 休息區：L 型沙發、矮桌、圓凳、飲料櫃。全部併進場景，不增加繪圖次數
+  const sofa = '#c9693f', sofa2 = '#dc8157', oak = '#b98550';
+  b.box('#e6d6b8', 4.5, 0.014, 3.5, -10.72, 0.004, 6.75).box('#cdb68d', 4.2, 0.004, 3.2, -10.72, 0.013, 6.75).box('#e6d6b8', 4.06, 0.004, 3.06, -10.72, 0.015, 6.75);
+  b.box(sofa, 0.86, 0.3, 1.72, -12.42, 0.19, 6.7).box(sofa, 0.2, 0.52, 1.72, -12.82, 0.58, 6.7).box(sofa, 0.8, 0.55, 0.13, -12.42, 0.3, 5.79);
+  for (const z of [6.3, 7.1]) b.box(sofa2, 0.62, 0.1, 0.76, -12.36, 0.385, z).box(sofa2, 0.12, 0.36, 0.74, -12.68, 0.62, z, 0, 0, 0.14);
+  b.box(sofa, 2.5, 0.3, 0.86, -10.65, 0.19, 8.02).box(sofa, 2.5, 0.52, 0.2, -10.65, 0.58, 8.42).box(sofa, 0.13, 0.55, 0.8, -9.35, 0.3, 8.02);
+  for (const x of [-11.45, -10.65, -9.85]) b.box(sofa2, 0.76, 0.1, 0.62, x, 0.385, 7.96).box(sofa2, 0.74, 0.36, 0.12, x, 0.62, 8.28, 0.14);
+  b.box(oak, 0.86, 0.05, 0.66, -10.65, 0.4, 6.35); for (const x of [-11, -10.3]) for (const z of [6.1, 6.6]) b.box('#7d5a35', 0.05, 0.38, 0.05, x, 0.19, z);
+  b.box('#2560b4', 0.24, 0.02, 0.17, -10.78, 0.435, 6.25, 0, 0.3).box('#f4f7f8', 0.23, 0.018, 0.16, -10.77, 0.454, 6.26, 0, 0.1).cyl('#e9edee', 0.05, 0.1, -10.42, 0.475, 6.5).add(new T.SphereGeometry(0.085, 8, 6), '#3f9a68', -10.42, 0.58, 6.5);
+  for (const [z, c] of [[5.95, '#2f8c94'], [6.75, '#e0a81c']]) b.cyl(c, 0.25, 0.4, -9.3, 0.23, z, 0, 0, 0, 18).cyl('#39454c', 0.2, 0.05, -9.3, 0.02, z, 0, 0, 0, 14);
+  b.box('#2b3b44', 0.6, 1.95, 0.8, FRIDGE.x, 0.98, FRIDGE.z).box('#dff1f5', 0.02, 1.4, 0.66, FRIDGE.x + 0.305, 1.02, FRIDGE.z).box('#c93427', 0.02, 0.17, 0.72, FRIDGE.x + 0.306, 1.83, FRIDGE.z);
+  [0.42, 0.76, 1.1, 1.44].forEach((y, k) => { b.box('#93a7ae', 0.03, 0.02, 0.66, FRIDGE.x + 0.31, y, FRIDGE.z); for (let i = 0; i < 6; i++) b.cyl(['#58b4e0', '#f0a02c', '#6b4630', '#d9b48a'][k], 0.036, 0.2, FRIDGE.x + 0.325, y + 0.115, FRIDGE.z - 0.26 + i * 0.104, 0, 0, 0, 8); });
+  say('休息區', 2.4, 0.7, '#c9693f', -RX + 0.02, 2.35, 7.05, H, 0, 230);
   const m = b.mesh(); m.receiveShadow = true; m.castShadow = true; scene.add(m);
   return idle;
 }

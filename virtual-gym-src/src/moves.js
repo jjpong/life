@@ -139,8 +139,17 @@ export function emotePose(o, i, now) {
   if (i === 0) { o.lh = [0.27, y + 0.42 + w * 0.12, z + 0.06]; o.rh = [-0.27, y + 0.42 - w * 0.12, z + 0.06]; }
   else if (i === 1) { o.rh = [-0.24, y - 0.04, z + 0.43 + Math.max(0, w) * 0.05]; o.rp = [-0.5, -1, -0.2]; o.thumb = 1; }
   else if (i === 2) { const d = 0.035 + Math.abs(v) * 0.15; o.lh = [d, y - 0.08, z + 0.36]; o.rh = [-d, y - 0.08, z + 0.36]; }
+  else if (i === 4) { const u = Math.max(0, Math.sin(now / 300)); o.rh = [-0.12, y + 0.05 + u * 0.05, z + 0.44 + u * 0.08]; o.rp = [-0.6, -1, -0.2]; }   // 乾杯
   else o.rh = [-0.36 + w * 0.15, y + 0.43, z + 0.1];
   return o;
+}
+// 坐在休息區：靠著椅背，每隔幾秒喝一口。每個人的時間錯開
+export function loungePose(now, drink, seed) {
+  const b = Math.sin(now / 900) * 0.008, o = P({ ...SIT, hip: [0, 0.54, -0.04], th: -0.13 + b }), y = o.hip[1] + SH, T = 7600, t = ((now + seed * 2300) % T) / T;
+  o.lh = [0.2, 0.67, 0.27]; o.lp = [1, -0.3, -0.6]; o.rh = [-0.2, 0.67, 0.27]; o.rp = [-1, -0.3, -0.6];
+  if (drink === null) return o;
+  const e = (v) => { v = Math.min(1, Math.max(0, v)); return v * v * (3 - 2 * v); }, u = e(t / 0.13) * (1 - e((t - 0.34) / 0.13)), hi = drink === 3 ? [-0.03, y + 0.0, 0.105] : drink < 2 ? [-0.02, y + 0.2, 0.08] : [-0.02, y + 0.13, 0.055];
+  o.rh = [-0.19, 0.76, 0.3].map((v, i) => mix(v, hi[i], u)); o.rp = [-1, -0.7, 0]; o.head = (drink === 3 ? 0.08 : -0.16) * u; return o;
 }
 // 還沒開始和組間休息：器材放地上，站著喘口氣，臥推椅上就坐起來。每幾秒換一個小動作
 export const REST_N = 3;
