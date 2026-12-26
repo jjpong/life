@@ -69,8 +69,8 @@ const pull = (w, px, pz, bk = 0) => (t) => {
 };
 
 export const DECK = 0.19;
-export function runPose(t, v) {                          // 跑步機：t 是步伐進度，v 是時速。腳步大小配合速度，看起來才不會打滑
-  const a = t * Math.PI * 2, q = Math.sin(a), c = Math.cos(a), run = Math.min(1, Math.max(0, (v - 6) / 2)), A = Math.min(0.44, 0.13 + v * 0.036), lift = mix(0.1, 0.24, run), y = DECK + 0.08, h = DECK + mix(0.92, 0.89, run) + Math.abs(c) * mix(0.015, 0.045, run), w = mix(0.2, 0.17, run), hy = h + mix(-0.1, 0.17, run), z = mix(0.05, 0.16, run);
+export function runPose(t, v, spm = 0) {                          // 跑步機：t 是步伐進度，v 是時速。腳步大小配合速度，看起來才不會打滑
+  const a = t * Math.PI * 2, q = Math.sin(a), c = Math.cos(a), run = Math.min(1, Math.max(0, (v - 6) / 2, (spm - 135) / 35)), A = Math.min(0.44, 0.13 + v * 0.036), lift = mix(0.1, 0.24, run), y = DECK + 0.08, h = DECK + mix(0.92, 0.89, run) + Math.abs(c) * mix(0.015, 0.045, run), w = mix(0.2, 0.17, run), hy = h + mix(-0.1, 0.17, run), z = mix(0.05, 0.16, run);
   return P({ hip: [0, h, 0], th: mix(0.03, 0.11, run), lf: [0.085, y + Math.max(0, c) * lift, q * A - run * Math.max(0, -q) * 0.05], rf: [-0.085, y + Math.max(0, -c) * lift, -q * A - run * Math.max(0, q) * 0.05], lt: Math.max(0, -q) * mix(0.4, 0.9, run), rt: Math.max(0, q) * mix(0.4, 0.9, run),
     lh: [0.25 - run * 0.04, hy, z - q * w], rh: [-0.25 + run * 0.04, hy, z + q * w], lp: [0.4, -0.4, -1], rp: [-0.4, -0.4, -1] });
 }

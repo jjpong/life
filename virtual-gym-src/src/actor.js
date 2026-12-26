@@ -10,7 +10,7 @@ export class Actor {
   get g() { return this.av.g; }
   // 目前做到第幾下、這一下走到哪
   progress(now) {
-    const { s } = this; if (s.act !== 'work') return { n: 0, u: 0, done: false, lead: false }; if (s.cm) return { n: s.cn, u: 0, done: false, lead: now < s.t0, cam: true };
+    const { s } = this; if (s.act !== 'work') return { n: 0, u: 0, done: false, lead: false }; if (s.cm) return { n: this.cn2 ?? s.cn, u: 0, done: false, lead: now < s.t0, cam: true };
     const e = (now - s.t0) / 1000 - LEAD; if (e < 0) return { n: 0, u: 0, done: false, lead: true };
     const n = Math.floor(e / s.tp); return n >= s.tg ? { n: s.tg, u: 0, done: true } : { n, u: (e / s.tp) % 1, done: false };
   }
@@ -32,7 +32,8 @@ export class Actor {
     // 目標姿勢
     const pr = this.progress(now); let sub, pose, k = 0; const em = s.em && s.act !== 'pick' && now >= s.em[1] - 500 && now - s.em[1] < EM_MS ? s.em[0] : null;
     if (at) {
-      if (s.act === 'work' && !pr.done && now >= s.t0) { sub = 'work'; if (pr.cam) this.ph = (this.ph || 0) + ((remote ? s.ph : this.ph2 ?? s.ph) - (this.ph || 0)) * (1 - Math.exp(-dt * (remote ? 3.5 : 14))); if (m.load === 'time') { this.phase += dt * cadence(s.kg); pose = runPose(this.phase % 1, s.kg); } else pose = movePose(m, pr.cam ? this.ph : repCurve(pr.u), s.sd); k = 1; } else { sub = 'ready'; if (s.act === 'work' && now < s.t0) pose = readyPose(m, s.sd); else if (em === null) { const i = Math.floor(now / 5200 + (s.sid || 0) * 0.37) % REST_N; sub = 'rest' + i; pose = restPose(m, i, now); } else pose = emotePose(['bench', 'flat', 'seat'].includes(m.station) ? sitBase() : P({ ...{ lf: [0.13, 0.08, 0], rf: [-0.13, 0.08, 0] } }), em, now); }
+      const belt = m.load === 'time' && s.cm, spm = belt ? (s.tp - 1) * 100 : 0;   // 鏡頭或藍牙跑步：人停下來，角色也停；步頻放在 tp 裡
+      if (s.act === 'work' && !pr.done && now >= s.t0 && !(belt && s.kg < 0.3)) { sub = 'work'; if (pr.cam) this.ph = (this.ph || 0) + ((remote ? s.ph : this.ph2 ?? s.ph) - (this.ph || 0)) * (1 - Math.exp(-dt * (remote ? 3.5 : 14))); if (m.load === 'time') { this.phase += dt * (spm > 40 ? spm / 120 : cadence(s.kg)); pose = runPose(this.phase % 1, s.kg, spm); } else pose = movePose(m, pr.cam ? this.ph : repCurve(pr.u), s.sd); k = 1; } else { sub = 'ready'; if (s.act === 'work' && now < s.t0) pose = readyPose(m, s.sd); else if (em === null) { const i = Math.floor(now / 5200 + (s.sid || 0) * 0.37) % REST_N; sub = 'rest' + i; pose = restPose(m, i, now); } else pose = emotePose(['bench', 'flat', 'seat'].includes(m.station) ? sitBase() : P({ ...{ lf: [0.13, 0.08, 0], rf: [-0.13, 0.08, 0] } }), em, now); }
       if (m.load === 'time' && sub !== 'work') { pose = { ...pose, hip: [pose.hip[0], pose.hip[1] + DECK, pose.hip[2]] }; for (const h of ['lh', 'rh', 'lf', 'rf']) pose[h] = [pose[h][0], pose[h][1] + DECK, pose[h][2]]; }
     } else if (sit) { sub = 'sit'; pose = loungePose(now, dk ? s.hd[1] : null, s.sid); if (em !== null) pose = emotePose(pose, em, now); }
     else { sub = 'free'; pose = this.freePose(dt, moving, now); if (em !== null) pose = emotePose(pose, em, now); }

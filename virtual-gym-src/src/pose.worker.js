@@ -68,12 +68,12 @@ async function points(now) {
   const nx = box(...px(33), ...px(34)), da = Math.atan2(Math.sin(nx.a - a), Math.cos(nx.a - a)); if (Math.hypot(nx.x - x, nx.y - y) > s * 0.06 || Math.abs(nx.s / s - 1) > 0.12 || Math.abs(da) > 0.12) roi = nx;
   return r;
 }
-let ms = 0, last = 0;
+let ms = 0, last = 0, gap = 70;
 async function one(f, t) {
   const a = performance.now(); await pic.load(f); f.close(); const p = await points(a); ms += (performance.now() - a - ms) * 0.15;
   postMessage({ t: 'pose', p, at: t, asp: pic.W / pic.H, ms }, p ? [p.buffer] : []);
 }
-async function stream(s) { const rd = s.getReader(); try { for (;;) { const { value: f, done } = await rd.read(); if (done) return; const now = performance.now(); if (now - last < 70) { f.close(); continue; } last = now; await one(f, f.timestamp / 1000); } } catch (e) { postMessage({ t: 'err', m: String(e.message || e) }); } }
+async function stream(s) { const rd = s.getReader(); try { for (;;) { const { value: f, done } = await rd.read(); if (done) return; const now = performance.now(); if (now - last < gap) { f.close(); continue; } last = now; await one(f, f.timestamp / 1000); } } catch (e) { postMessage({ t: 'err', m: String(e.message || e) }); } }
 onmessage = async ({ data: m }) => {
   try {
     if (m.t === 'init') {
@@ -83,6 +83,7 @@ onmessage = async ({ data: m }) => {
       const [task] = await Promise.all([get(MODEL), loadLiteRt(WASM)]);
       det = await loadAndCompile(fixBatch(unpack(task, 'pose_detector.tflite')), { accelerator: 'wasm' }); pose = await loadAndCompile(fixBatch(unpack(task, 'pose_landmarks_detector.tflite')), { accelerator: 'wasm' }); postMessage({ t: 'ready' });
     }
+    if (m.t === 'gap') gap = m.v;
     if (m.t === 'stream') { roi = null; stream(m.s); }
     if (m.t === 'frame') await one(m.f, m.at);
   } catch (e) { postMessage({ t: 'err', m: String(e.message || e) }); }

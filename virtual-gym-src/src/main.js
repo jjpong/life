@@ -1,5 +1,7 @@
 import * as T from 'three';
 import { DRINKS } from './items.js';
+import { Pad, canBle } from './pad.js';
+import { paceOf } from './steps.js';
 import { buildGym, STATIONS, SHELF, FRIDGE, TYPE, SPAWN, route, free, nearestFree, ROOM } from './gym.js';
 import { wake, unlock, beep as tone, play, say, quiet } from './sound.js';
 import { COACH, FAN, line } from './coach.js';
@@ -16,7 +18,7 @@ import { placeText, placeHelp } from './place.js';
 const $ = (s, r = document) => r.querySelector(s), esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const store = { get(k, d) { try { return JSON.parse(localStorage.getItem('gym.' + k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('gym.' + k, JSON.stringify(v)); } catch { /* 無痕模式存不了就算了 */ } } };
 const me = store.get('me', null) || { name: '', look: { ...randomLook(), build: 1 } }; me.look = cleanLook(me.look);
-const opt = { q: 'auto', guide: true, sound: true, npc: true, voice: true, coach: '', phones: false, cam: false, gest: false, by: 'move', place: true, wait: 5, tempo: 3, rest: 90, ...store.get('opt', {}) };
+const opt = { q: 'auto', guide: true, sound: true, npc: true, voice: true, coach: '', phones: false, cam: false, gest: false, by: 'move', place: true, trk: 'time', run: 'spot', wait: 5, tempo: 3, rest: 90, ...store.get('opt', {}) };
 let log = store.get('log', []); if (!Array.isArray(log)) log = [];
 const day = (t) => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 const today = () => log.filter((r) => day(r.ts) === day(Date.now()) && MOVE[r.mv]);
@@ -176,9 +178,11 @@ async function go(p) {
 }
 // 攝影機計次
 const camera_ = new Cam((s, t) => { if (s === 'error') toast(t); if (s === 'on') { tryCam(); if (mode === 'free') toast('鏡頭開好了，比個動作試試看'); } mini(); if (mode === 'ready' && cur === 'ready') view('ready'); });
+const useCam = (m) => (isT(m) ? opt.trk === 'cam' : opt.cam), setKg = () => opt.trk === 'time' || (opt.trk === 'cam' && opt.run === 'pad');   // 跑步機：時速是自己填的，還是量出來的
+const pad = new Pad((s, t) => { if (s === 'error') toast(t); if (s === 'on') toast(`連上 ${pad.name} 了`); if (mode === 'ready' && cur === 'ready') view('ready'); });
 const camOn = () => camera_.state === 'on';
 function camSync(retry) {                                // 需要時才開鏡頭：訓練計次，或平常比動作
-  const need = mode !== 'enter' && ((opt.cam && plan && !plan.auto && !plan.roam && !isT(MOVE[plan.mv]) && mode !== 'free') || (opt.gest && mode !== 'roam'));
+  const need = mode !== 'enter' && ((plan && !plan.auto && !plan.roam && useCam(MOVE[plan.mv]) && mode !== 'free') || (opt.gest && mode !== 'roam'));
   if (!need) camera_.stop(); else if (camera_.state === 'off' || (retry && camera_.state === 'error')) camera_.start(); mini();
 }
 const mini = () => { const e = $('#mini'), on = camOn() || camera_.state === 'load', s = $('#sheet .slot'); e.hidden = !on || !!s; if (on && !s && camera_.box.parentNode !== e) { e.append(camera_.box); if (camera_.st) camera_.video.play().catch(() => {}); } };
@@ -191,11 +195,30 @@ let gotG = { t: 0, m: '' };
 let zoomed = null, zoomT = 0;
 function emote(i) { self.s.em = [i, Date.now()]; if (mode !== 'free' || self.path.length || self.drive || self.s.act !== 'idle') return; self.r = cv.yaw;   // 轉過來面對畫面，鏡頭靠近一點看
   const back = zoomed || goal; zoomed = back; const near = goal = { ...goal, pitch: 0.14, dist: innerWidth > innerHeight ? 3.6 : 4.8, h: 1.15 }; clearTimeout(zoomT); zoomT = setTimeout(() => { if (goal === near) goal = { ...back, yaw: goal.yaw }; zoomed = null; }, 3200); }
-const tryCam = () => { if (mode === 'ready' && opt.cam && camOn() && !isT(MOVE[plan.mv])) camera_.count(MOVE[plan.mv], self.s.sd, plan.reps); };   // 還沒開始就先檢查看不看得清楚，方便調整鏡頭
+const tryCam = () => { if (mode === 'ready' && useCam(MOVE[plan.mv]) && camOn()) camera_.count(MOVE[plan.mv], self.s.sd, plan.reps); };   // 還沒開始就先檢查看不看得清楚，方便調整鏡頭
 const lead = () => (opt.cam && plan.mv === 'bw_push' ? Math.max(10, opt.wait) : opt.wait);                    // 伏地挺身要時間從鏡頭前走回去趴好
 const speak = (n) => opt.voice && say(n, { pri: 3, rate: 1.2 });
 camera_.onRep = (n) => { if (mode !== 'work' || !plan.cam) return; self.s.cn = n; beep(n === plan.reps ? 990 : 720, n === plan.reps ? 0.4 : 0.1); if (actors.has('coach')) countOut(n, plan.reps); else speak(plan.reps > 4 && n === plan.reps - 2 ? `${n}，再兩下` : n === plan.reps ? `${n}，完成` : n); };
+// 跑步機：看鏡頭的步伐或跑步機的藍牙。人停就暫停計時，再跑就接著算
+function runTick(now) {
+  const dt = Math.min(1, (now - (plan.tl || now)) / 1000), s = self.s; plan.tl = now; if (now < s.t0) { if (plan.trk === 'ble') plan.p0 = [pad.sec, pad.km, pad.steps]; return; } let v = 0, spm = 0;
+  if (plan.trk === 'cam') {
+    const c = camera_.counter;
+    if (!camOn() || !c) { plan.trk = ''; heard = Math.floor(plan.sec); self.cn2 = undefined; Object.assign(s, { cm: false, tp: 1, kg: plan.kg, t0: now - LEAD * 1000 - plan.sec * 1000 }); toast('鏡頭停了，改用時間計算'); view('work'); return; }
+    c.live = true; if (c.cadence) { plan.lm = now; plan.spm = c.cadence; plan.lk = plan.lk || now; } else plan.lk = 0; camera_.pace(plan.lk && now - plan.lk > 8000 ? 90 : 58);
+    if (now - (plan.lm || 0) < 1800) { spm = plan.spm; v = opt.run === 'pad' ? plan.kg : paceOf(spm); plan.sec += dt; plan.km += v * dt / 3600; plan.st += spm / 60 * dt; }
+    plan.say = v ? '' : c.warn || (plan.sec > 1 ? '停下來了，計時先暫停' : '開始跑，我就開始計時');
+  } else {
+    v = pad.speed; spm = pad.spm; plan.sec = pad.sec - plan.p0[0]; plan.km = pad.km - plan.p0[1]; plan.st = pad.steps - plan.p0[2];
+    plan.say = v ? '' : pad.state !== 'on' ? pad.text || '跑步機斷線了' : plan.sec > 1 ? '跑步機停了，計時先暫停' : '啟動跑步機，我就開始計時';
+  }
+  if (!!v !== !!plan.go) { plan.go = !!v; stallAt = now; beep(v ? 880 : 440, 0.12); }
+  self.cn2 = Math.floor(plan.sec); s.cn = Math.floor(plan.sec / 5) * 5; plan.v = v;   // 別人看到的五秒更新一次就好，省流量
+  if (!v !== !s.kg || (v && now - (plan.kt || 0) > 2000 && (Math.abs(v - s.kg) >= 0.3 || Math.abs(spm / 100 + 1 - s.tp) >= 0.1))) { plan.kt = now; s.kg = Math.round(v * 10) / 10; s.tp = 1 + Math.round(spm / 10) / 10; }
+  if (plan.sec >= plan.reps) finish(); else if (!v && now - stallAt > 14000) { stallAt = now + 20000; coachSay('stall'); }
+}
 function camTick(now) {
+  if (mode === 'work' && plan.trk) return runTick(now);
   if (mode !== 'work' || !plan.cam) return; const c = camera_.counter;
   if (!camOn()) { plan.cam = false; Object.assign(self.s, { cm: false, t0: now - LEAD * 1000 - self.s.cn * self.s.tp * 1000 }); toast('攝影機停了，改成角色自己數'); view('work'); return; }
   if (now < self.s.t0 || !c) return; if (!c.live) { c.live = true; c.n = 0; }   // 倒數時先量身高手長，不算次數
@@ -222,12 +245,12 @@ function toastCup() {                                    // 乾杯：旁邊坐�
   for (const a of actors.values()) if (a.npc && a.s.act === 'sit') setTimeout(() => { if (a.s.act === 'sit') a.s.em = [4, Date.now()]; }, 500 + Math.random() * 600);
 }
 function roam() { plan = { roam: true }; setMode('roam'); follow(); autoTrain(self, () => ({ ...randomPlan(), auto: true }), (q, i) => record(q, i, q.reps, q.kg, 'auto')); }
-function start() { audio(); const T = isT(MOVE[plan.mv]); plan.km = 0; heard = 0; stallAt = Date.now() + opt.wait * 1000; plan.cam = opt.cam && camOn() && !T; coachSay('go'); if (plan.cam) camera_.count(MOVE[plan.mv], self.s.sd, plan.reps); begin(self, { ...plan, tempo: T ? 1 : opt.tempo }, lead() * 1000); startAt = self.s.t0; beat = ''; setMode('work'); follow(true); lock(true); }
+function start() { audio(); const T = isT(MOVE[plan.mv]); if (T && opt.trk === 'ble' && pad.state !== 'on') return toast('先連接跑步機，或改用鏡頭、計時'); if (T && opt.trk === 'cam' && !camOn()) toast('鏡頭還沒開，這次先用時間計算'); plan.trk = T && (opt.trk === 'ble' || (opt.trk === 'cam' && camOn())) ? opt.trk : ''; self.cn2 = undefined; Object.assign(plan, { km: 0, sec: 0, st: 0, v: 0, tl: 0, lm: 0, lk: 0, kt: 0, go: false, say: '', p0: [pad.sec, pad.km, pad.steps] }); heard = 0; stallAt = Date.now() + opt.wait * 1000; plan.cam = opt.cam && camOn() && !T; coachSay('go'); if (plan.cam || plan.trk === 'cam') camera_.count(MOVE[plan.mv], self.s.sd, plan.reps); begin(self, { ...plan, tempo: T ? 1 : opt.tempo }, lead() * 1000); self.s.kg = plan.kg; if (plan.trk) { self.s.cm = true; self.s.kg = 0; } startAt = self.s.t0; beat = ''; setMode('work'); follow(true); lock(true); }
 let heard = 0, stallAt = 0;
 function coachTick(now) {                                // 訓練中：數拍子、過半和最後兩下喊話、停太久關心一下
   if (mode !== 'work' || now < self.s.t0) return; const pr = self.pr || {}, n = pr.n || 0;
   if (isT(MOVE[plan.mv])) {
-    if (n > heard) { plan.km += plan.kg * (n - heard) / 3600; heard = n; if (n % 60 === 0 && n < plan.reps) { if (!coachSay('run', { pre: `${n / 60} 分鐘，` }) && n % 300 === 0) speak(`${n / 60} 分鐘`); } else if (n % 60 === 30) coachSay('run'); }
+    if (n > heard) { if (!plan.trk) plan.km += plan.kg * (n - heard) / 3600; heard = n; if (n % 60 === 0 && n < plan.reps) { if (!coachSay('run', { pre: `${n / 60} 分鐘，` }) && n % 300 === 0) speak(`${n / 60} 分鐘`); } else if (n % 60 === 30) coachSay('run'); }
     if (pr.done) finish(); return;
   }
   if (n !== heard) { heard = n; stallAt = now; if (!plan.cam && n > 0 && actors.has('coach')) countOut(n, plan.reps); }
@@ -235,11 +258,11 @@ function coachTick(now) {                                // 訓練中：數拍�
 }
 function finish() {
   const pr = self.progress(Date.now()); lock(false); camera_.count(null); self.s.act = 'ready';
-  res = { reps: plan.cam ? pr.n : pr.done || pr.n === 0 ? plan.reps : pr.n, cam: plan.cam, kg: plan.kg, sec: Math.max(0, Math.round((Date.now() - startAt) / 1000)), goal: plan.reps }; if (isT(MOVE[plan.mv])) res.reps = pr.n; res.n0 = res.reps; setMode('result');
+  res = { reps: plan.cam ? pr.n : pr.done || pr.n === 0 ? plan.reps : pr.n, cam: plan.cam, kg: plan.kg, sec: Math.max(0, Math.round((Date.now() - startAt) / 1000)), goal: plan.reps }; if (isT(MOVE[plan.mv])) res.reps = pr.n; if (plan.trk) { res.kg = Math.round((plan.sec > 5 ? plan.km / plan.sec * 3600 : plan.kg) * 10) / 10; res.st = Math.round(plan.st); res.est = plan.trk === 'cam' && opt.run === 'spot'; res.trk = plan.trk; self.s.kg = plan.kg; self.s.tp = 1; } res.n0 = res.reps; setMode('result');
 }
-function record(p, set, reps, kg, type, sec = 0) { log.push({ ts: Date.now(), mv: p.mv, kg, sd: MOVE[p.mv].load === 'pair' ? p.sd : 'B', reps, set, type, sec }); log = log.slice(-1500); store.set('log', log); head(); }
+function record(p, set, reps, kg, type, sec = 0, st = 0) { log.push({ ...(st ? { st } : {}), ts: Date.now(), mv: p.mv, kg, sd: MOVE[p.mv].load === 'pair' ? p.sd : 'B', reps, set, type, sec }); log = log.slice(-1500); store.set('log', log); head(); }
 function saveSet(ok) {
-  if (ok) { const pr = best(plan.mv, res.kg, res.reps); record(plan, setNo, res.reps, res.kg, 'real', res.sec); if (res.kg !== plan.kg) { plan.kg = res.kg; self.s.kg = res.kg; if (self.s.hd) self.s.hd = [self.s.hd[0], res.kg, self.s.hd[2], self.s.hd[3]]; } setNo++; restAt = Date.now(); restBeep = restSaid = false; setMode('rest'); const endAll = plan.q && !plan.q.length && setNo > plan.sets; coachSay(endAll ? 'end' : pr ? 'pr' : res.reps < res.goal ? 'less' : 'done'); if (res.reps >= res.goal * 0.6) fans(endAll ? 'end' : pr ? 'pr' : 'done'); if (pr) { toast(pr); beep(990, 0.4); setTimeout(() => { if (mode === 'rest') emote(0); }, 900); } } else setMode('ready');
+  if (ok) { const pr = best(plan.mv, res.kg, res.reps); record(plan, setNo, res.reps, res.kg, 'real', res.sec, res.st); if (!res.trk && res.kg !== plan.kg) { plan.kg = res.kg; self.s.kg = res.kg; if (self.s.hd) self.s.hd = [self.s.hd[0], res.kg, self.s.hd[2], self.s.hd[3]]; } setNo++; restAt = Date.now(); restBeep = restSaid = false; setMode('rest'); const endAll = plan.q && !plan.q.length && setNo > plan.sets; coachSay(endAll ? 'end' : pr ? 'pr' : res.reps < res.goal ? 'less' : 'done'); if (res.reps >= res.goal * 0.6) fans(endAll ? 'end' : pr ? 'pr' : 'done'); if (pr) { toast(pr); beep(990, 0.4); setTimeout(() => { if (mode === 'rest') emote(0); }, 900); } } else setMode('ready');
 }
 let wl = null; const lock = async (on) => { try { if (on) wl = await navigator.wakeLock?.request('screen'); else { await wl?.release(); wl = null; } } catch { /* 不支援就算了 */ } };
 let beat = ''; const audio = () => { wake(); unlock(); }, beep = (f, d) => opt.sound && tone(f, d);
@@ -262,7 +285,13 @@ const lookForm = () => `
   <div class="row"><h3>上衣</h3>${chips('top')}${swatch('topColor')}</div>
   <div class="row"><h3>褲子</h3>${chips('bottom')}${swatch('bottomColor')}</div><div class="row"><h3>鞋子</h3>${swatch('shoeColor')}</div>`;
 
-const camReady = (m) => { if (isT(m)) return '<p class="last">跑步機用時間計算，不用開鏡頭。</p>'; const s = camera_.state; return `<div class="camrow"><label class="check"><input type="checkbox" data-c="cam" ${opt.cam ? 'checked' : ''}><span>用鏡頭幫我數</span></label>${opt.cam ? `${s === 'on' || s === 'load' ? '<div class="slot"></div>' : ''}${s === 'error' ? `<p class="note">${esc(camera_.text)} <button class="link" data-a="camretry">再試一次</button></p>` : ''}<p class="note">${placeText(m) + '。影像只在這台裝置處理，不錄影也不上傳。計次可能會數錯，做完可以改。'}</p><details class="place" data-t="place" ${opt.place ? 'open' : ''}><summary>鏡頭怎麼擺</summary>${placeHelp(m)}</details>` : ''}</div>`; };
+const padText = () => (pad.at ? `時速 ${pad.speed.toFixed(1)} 公里${pad.up === null ? '' : `・坡度 ${pad.up}`}` : '等跑步機送資料，先讓它動起來');
+const runReady = (m) => {
+  const s = camera_.state, b = pad.state; return `<div class="camrow run">${seg('trk', [['time', '計時'], ['cam', '鏡頭'], ['ble', '跑步機藍牙']], opt.trk)}${opt.trk === 'time' ? '<p class="note">照設定的時速和時間跑，不管你有沒有在動。</p>' : opt.trk === 'cam' ? `${seg('run', [['spot', '原地跑、超慢跑'], ['pad', '在跑步機上']], opt.run)}${s === 'on' || s === 'load' ? '<div class="slot"></div>' : ''}${s === 'error' ? `<p class="note">${esc(camera_.text)} <button class="link" data-a="camretry">再試一次</button></p>` : ''}<p class="note">你跑，角色才跑；停下來就暫停計時。${opt.run === 'spot' ? '時速和距離用步頻估算。' : '時速用你設定的。'}影像只在這台裝置處理，不錄影也不上傳。</p><details class="place" data-t="place" ${opt.place ? 'open' : ''}><summary>鏡頭怎麼擺</summary>${placeHelp(m)}</details>`
+    : !canBle() ? '<p class="note">這個瀏覽器不能連藍牙。請用電腦、Chromebook 或 Android 的 Chrome；iPad 和 iPhone 請改用鏡頭。</p>' : b === 'on' ? `<p class="pad"><b>${esc(pad.name)}</b><span id="padtx">${padText()}</span></p><p class="note">只讀取數據，不會控制跑步機。請從跑步機或遙控器啟動和停止。</p><button data-a="padoff">中斷連線</button>`
+    : `<button class="main" data-a="pad" ${b === 'load' ? 'disabled' : ''}>${b === 'load' ? esc(pad.text) : '連接跑步機'}</button>${b === 'error' ? `<p class="note warn">${esc(pad.text)}</p>` : ''}<p class="note">先打開跑步機電源，關掉正在連它的 App（FitShow、Zwift）。<button class="link" data-a="padall">清單裡找不到？顯示全部裝置</button></p>`}</div>`;
+};
+const camReady = (m) => { if (isT(m)) return runReady(m); const s = camera_.state; return `<div class="camrow"><label class="check"><input type="checkbox" data-c="cam" ${opt.cam ? 'checked' : ''}><span>用鏡頭幫我數</span></label>${opt.cam ? `${s === 'on' || s === 'load' ? '<div class="slot"></div>' : ''}${s === 'error' ? `<p class="note">${esc(camera_.text)} <button class="link" data-a="camretry">再試一次</button></p>` : ''}<p class="note">${placeText(m) + '。影像只在這台裝置處理，不錄影也不上傳。計次可能會數錯，做完可以改。'}</p><details class="place" data-t="place" ${opt.place ? 'open' : ''}><summary>鏡頭怎麼擺</summary>${placeHelp(m)}</details>` : ''}</div>`; };
 const away = (m) => `<button class="away" data-a="put">${isT(m) ? '下來走走' : m.eq === 'no' || m.load === 'body' ? '去走走' : '放下，去走走'}</button>`;
 const svg = (d) => `<svg viewBox="0 0 40 40" aria-hidden="true">${d}</svg>`;
 const ICON = {
@@ -299,7 +328,7 @@ const V = {
       <div class="moves">${list.map((x) => `<button data-a="move" data-v="${x.id}" aria-pressed="${x.id === form.mv}" style="--c:${col(x.series)};--t:${x.series === 'dead' ? '#1b252c' : '#fff'}">${byEq || o ? '<i></i>' : ''}${x.name}</button>`).join('')}</div>
       ${lastText(m.id) ? `<p class="note">${lastText(m.id)}</p>` : ''}
       ${m.load === 'pair' ? seg('sd', [['B', '雙手各一'], ['R', '只用右手'], ['L', '只用左手']], form.sd) : ''}
-      ${m.load === 'body' ? '' : step('kg', form.kg, kgStep(m), kgUnit(m), kgLabel(m))}
+      ${m.load === 'body' || (isT(m) && !form.auto && !setKg()) ? '' : step('kg', form.kg, kgStep(m), kgUnit(m), kgLabel(m))}
       ${p ? `<p class="note">${form.kg < 20 ? `用 ${p.bar} 公斤的輕槓` : '槓 20 公斤'}${p.side.length ? `，每邊掛 ${p.side.join('＋')}` : '，不掛槓片'}${p.left ? `（剩 ${p.left * 2} 公斤湊不出槓片）` : ''}</p>` : ''}
       <div class="two">${isT(m) ? step('min', form.min, 1, '分鐘', '時間') : step('reps', form.reps, 1, '下', '每組') + step('sets', form.sets, 1, '組', '共')}</div>
       ${m.series === 'bench' && m.load !== 'body' ? '<p class="note warn">臥推請找人在旁保護，或使用有護桿的架子。</p>' : ''}
@@ -311,9 +340,9 @@ const V = {
   sit: () => `<div class="sitting"><b>休息中</b><strong id="sat">0:00</strong></div><div class="chips sips" role="group" aria-label="換飲料">${DRINKS.map((n, i) => `<button data-a="sip" data-v="${i}" aria-pressed="${self.s.hd?.[1] === i}">${n}</button>`).join('')}</div><footer><button data-a="stop">起身</button>${self.s.hd ? '<button data-a="clink">乾杯</button>' : ''}<button class="main" data-a="open" data-v="pick">選動作</button></footer>`,
   go: () => plan.sit ? `<div class="line"><div><b>${plan.only ? '去拿飲料' : '去休息區'}</b><span>正在走過去</span></div><button data-a="stop">取消</button></div>` : `<div class="line"><div><b>${plan.roam ? '' : MOVE[plan.mv].name}</b><span>${plan.auto ? '角色自己練，不用你動手' : MOVE[plan.mv].eq === 'no' ? '正在走去空位' : '正在走過去準備器材'}</span></div><button data-a="stop">取消</button></div>`,
   roam: () => `<div class="line"><div><b>角色自己練</b><span id="roam">到處找器材，不計入你的成果</span></div><button data-a="stop">停下來</button></div>`,
-  ready: () => { const m = MOVE[plan.mv]; return `<div class="plan">${away(m)}<b>${m.name}</b><span>${loadText(m, plan.kg, plan.sd)}・${amount(m, plan.reps)}${isT(m) ? '' : `・第 ${setNo}／${Math.max(plan.sets, setNo)} 組`}${plan.rn ? `・${plan.rn}` : ''}</span></div>${opt.guide ? `<p class="tip">${m.tip}</p>` : ''}${lastText(m.id) ? `<p class="last">${lastText(m.id)}</p>` : ''}${camReady(m)}<footer><button data-a="other">換動作</button><button class="main" data-a="start" style="--c:${col(m.series)};--t:${m.series === 'dead' ? '#1b252c' : '#fff'}">開始（倒數 ${lead()} 秒）</button></footer>`; },
-  work: () => { const m = MOVE[plan.mv]; return `<div class="work"><svg viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="50" class="t"/><circle cx="60" cy="60" r="50" class="p" id="arc" style="stroke:${col(m.series)}"/></svg><div class="n${isT(m) ? ' clk' : ''}"><b id="cnt">0</b><small id="of">${isT(m) ? '' : `／${plan.reps}`}</small></div></div><div class="plan"><b>${m.name}</b><span>${loadText(m, plan.kg, plan.sd)}</span></div><p class="cue" id="cue" aria-live="off"></p>${isT(m) ? `<div class="next">${step('w-kg', plan.kg, 0.5, '公里／時', '速度')}</div>` : ''}${plan.cam ? '<div class="slot"></div>' : ''}<footer><button class="main" data-a="finish" style="--c:${col(m.series)};--t:${m.series === 'dead' ? '#1b252c' : '#fff'}">我做完了</button></footer>`; },
-  result: () => { const m = MOVE[plan.mv]; return `<header><h2>你實際做了多少？</h2></header><div class="scroll"><p class="note">${m.name}${isT(m) ? `，角色跑了 ${plan.km.toFixed(2)} 公里` : `，第 ${setNo} 組`}${res.cam ? `。鏡頭數到 ${res.n0} 下，數錯可以改` : ''}</p>${isT(m) ? step('r-reps', getNum('r-reps'), 1, '分鐘', '時間') : step('r-reps', res.reps, 1, '下', '次數')}${m.load === 'body' ? '' : step('r-kg', res.kg, kgStep(m), kgUnit(m), kgLabel(m))}</div><footer><button data-a="skip">這組不算</button><button class="main" data-a="save" style="--c:${col(m.series)};--t:${m.series === 'dead' ? '#1b252c' : '#fff'}">記下來</button></footer>`; },
+  ready: () => { const m = MOVE[plan.mv]; return `<div class="plan">${away(m)}<b>${m.name}</b><span>${isT(m) && !setKg() ? '' : `${loadText(m, plan.kg, plan.sd)}・`}${amount(m, plan.reps)}${isT(m) ? '' : `・第 ${setNo}／${Math.max(plan.sets, setNo)} 組`}${plan.rn ? `・${plan.rn}` : ''}</span></div>${opt.guide ? `<p class="tip">${m.tip}</p>` : ''}${lastText(m.id) ? `<p class="last">${lastText(m.id)}</p>` : ''}${camReady(m)}<footer><button data-a="other">換動作</button><button class="main" data-a="start" ${isT(m) && opt.trk === 'ble' && pad.state !== 'on' ? 'disabled' : ''} style="--c:${col(m.series)};--t:${m.series === 'dead' ? '#1b252c' : '#fff'}">開始（倒數 ${lead()} 秒）</button></footer>`; },
+  work: () => { const m = MOVE[plan.mv]; return `<div class="work"><svg viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="50" class="t"/><circle cx="60" cy="60" r="50" class="p" id="arc" style="stroke:${col(m.series)}"/></svg><div class="n${isT(m) ? ' clk' : ''}"><b id="cnt">0</b><small id="of">${isT(m) ? '' : `／${plan.reps}`}</small></div></div><div class="plan"><b>${m.name}</b><span id="spd">${plan.trk ? '' : loadText(m, plan.kg, plan.sd)}</span></div><p class="cue" id="cue" aria-live="off"></p>${isT(m) && (!plan.trk || (plan.trk === 'cam' && opt.run === 'pad')) ? `<div class="next">${step('w-kg', plan.kg, 0.5, '公里／時', '速度')}</div>` : ''}${plan.cam || plan.trk === 'cam' ? '<div class="slot"></div>' : ''}<footer><button class="main" data-a="finish" style="--c:${col(m.series)};--t:${m.series === 'dead' ? '#1b252c' : '#fff'}">我做完了</button></footer>`; },
+  result: () => { const m = MOVE[plan.mv]; return `<header><h2>你實際做了多少？</h2></header><div class="scroll"><p class="note">${m.name}${isT(m) ? `，${plan.trk ? '你跑了' : '角色跑了'}${res.est ? '大約' : ''} ${plan.km.toFixed(2)} 公里${res.st > 9 ? `、約 ${res.st} 步` : ''}${res.est ? '。時速和距離是用步頻估的' : ''}` : `，第 ${setNo} 組`}${res.cam ? `。鏡頭數到 ${res.n0} 下，數錯可以改` : ''}</p>${isT(m) ? step('r-reps', getNum('r-reps'), 1, '分鐘', '時間') : step('r-reps', res.reps, 1, '下', '次數')}${m.load === 'body' ? '' : step('r-kg', res.kg, kgStep(m), kgUnit(m), kgLabel(m))}</div><footer><button data-a="skip">這組不算</button><button class="main" data-a="save" style="--c:${col(m.series)};--t:${m.series === 'dead' ? '#1b252c' : '#fff'}">記下來</button></footer>`; },
   rest: () => { const more = setNo <= plan.sets, m = MOVE[plan.mv], q = !more && plan.q, nx = q && q[0], end = q && !nx, c = `style="--c:${col(m.series)};--t:${m.series === 'dead' ? '#1b252c' : '#fff'}"`; return `<div class="plan">${away(m)}<b>${more ? '休息一下' : m.name + '完成'}</b><span>${more ? `接著第 ${setNo}／${plan.sets} 組` : nx ? `${plan.rn}，還有 ${q.length} 個動作` : end ? `${plan.rn}全部做完了，辛苦了！` : isT(m) ? '走一走，讓呼吸緩下來' : `做了 ${setNo - 1} 組`}</span></div>
     <div class="rest" ${end ? "hidden" : ""}><strong id="rest">0:00</strong><div class="bar"><i id="restbar" style="background:${col(m.series)}"></i></div><span id="restmsg"></span></div>
     ${more ? `<div class="next">${m.load === 'body' ? '' : step('n-kg', plan.kg, kgStep(m), '公斤', '下一組重量')}${step('n-reps', plan.reps, 1, '下', '下一組次數')}</div>` : ''}
@@ -324,7 +353,7 @@ const V = {
   coach: () => { const rt = form.after === 'rt'; return `<header><h2>${rt ? '要不要教練陪你？' : '請一位教練'}</h2><button class="x" data-a="close" aria-label="關閉">✕</button></header><div class="scroll"><div class="cos" role="group">${Object.entries(COACH).map(([id, c]) => `<button data-a="cosel" data-v="${id}" aria-pressed="${id === form.co}"><b>${c.name}</b><span>${c.note}</span></button>`).join('')}</div>
       <p class="note">點一下可以試聽。教練會在旁邊打氣、數拍子，在自由區的動作會陪你一起做。教練只負責打氣，不是動作指導，不舒服就停下來。</p></div><footer><button data-a="nocoach">${rt ? '我自己練' : opt.coach ? '讓教練下班' : '不用了'}</button><button class="main" data-a="okcoach">就找${COACH[form.co].name}</button></footer>`; },
   log: () => {
-    const t = today(), real = t.filter((r) => r.type === 'real'), auto = t.filter((r) => r.type !== 'real'), row = (r) => { const m = MOVE[r.mv]; return `<li style="--c:${col(m.series)}"><i></i><div><b>${m.name}</b><span>${loadText(m, r.kg, r.sd)}・${amount(m, r.reps)}${isT(m) ? '' : `・第 ${r.set} 組`}</span></div><time>${new Date(r.ts).toTimeString().slice(0, 5)}</time><button data-a="del" data-v="${log.indexOf(r)}" aria-label="刪除這筆">✕</button></li>`; };
+    const t = today(), real = t.filter((r) => r.type === 'real'), auto = t.filter((r) => r.type !== 'real'), row = (r) => { const m = MOVE[r.mv]; return `<li style="--c:${col(m.series)}"><i></i><div><b>${m.name}</b><span>${loadText(m, r.kg, r.sd)}・${amount(m, r.reps)}${r.st > 9 ? `・${r.st} 步` : ''}${isT(m) ? '' : `・第 ${r.set} 組`}</span></div><time>${new Date(r.ts).toTimeString().slice(0, 5)}</time><button data-a="del" data-v="${log.indexOf(r)}" aria-label="刪除這筆">✕</button></li>`; };
     return `<header><h2>今天的成果</h2><button class="x" data-a="close" aria-label="關閉">✕</button></header><div class="scroll">${sum(real)}
       ${real.length ? `<ul class="log">${real.map(row).reverse().join('')}</ul>` : '<p class="note">還沒有紀錄。做完一組按「記下來」，就會出現在這裡。</p>'}
       ${auto.length ? `<details><summary>角色自動練的 ${auto.length} 組（不計入成果）</summary><ul class="log">${auto.map(row).reverse().join('')}</ul></details>` : ''}
@@ -363,7 +392,7 @@ const kgClamp = (v, m) => isT(m) ? Math.min(16, Math.max(1, Math.round(v * 2) / 
 function setNum(k, v, redraw = true) {
   if (!Number.isFinite(v)) return base2();
   if (k === 'kg') form.kg = kgClamp(v, cur === 'take' ? null : MOVE[form.mv]); else if (k === 'reps' || k === 'sets') form[k] = Math.min(k === 'reps' ? 100 : 20, Math.max(1, Math.round(v)));
-  else if (k === 'min') form.min = Math.min(60, Math.max(1, Math.round(v))); else if (k === 'w-kg') plan.kg = self.s.kg = kgClamp(v, MOVE[plan.mv]); else if (k === 'r-reps' && isT(MOVE[plan.mv])) res.reps = Math.min(7200, Math.max(0, Math.round(v * 60)));
+  else if (k === 'min') form.min = Math.min(60, Math.max(1, Math.round(v))); else if (k === 'w-kg') { plan.kg = kgClamp(v, MOVE[plan.mv]); if (!plan.trk) self.s.kg = plan.kg; } else if (k === 'r-reps' && isT(MOVE[plan.mv])) res.reps = Math.min(7200, Math.max(0, Math.round(v * 60)));
   else if (k.startsWith('p-')) form.rk[k.slice(2)] = kgClamp(v, MOVE[k.slice(2)]);
   else if (k === 'n-reps') plan.reps = Math.min(100, Math.max(1, Math.round(v))); else if (k === 'n-kg') { plan.kg = self.s.kg = kgClamp(v, MOVE[plan.mv]); if (self.s.hd) self.s.hd = [self.s.hd[0], plan.kg, self.s.hd[2], self.s.hd[3]]; }
   else if (k === 'r-reps') res.reps = Math.min(200, Math.max(0, Math.round(v))); else if (k === 'r-kg') res.kg = kgClamp(v, MOVE[plan.mv]);
@@ -393,7 +422,8 @@ const act = {
   okcoach() { if (opt.coach !== form.co || !actors.has('coach')) hire(form.co); if (form.after === 'rt') act.runrt(); else base(); }, nocoach() { if (opt.coach) fire(); if (form.after === 'rt') act.runrt(); else base(); },
   runrt() { const t = ROUTINES[form.rt]; queue(t.list.map(([mv, reps, sets, sd]) => ({ mv, reps: isT(MOVE[mv]) ? reps * 60 : reps, sets, kg: MOVE[mv].load === 'body' ? 0 : rkg(mv), sd: sd || 'B', auto: false, sid: null, tempo: opt.tempo })), t.name); }, nextq() { queue(plan.q, plan.rn); },
   cheer(d) { cheer(d.v); }, eq(d) { chooseMove(MOVES.find((m) => m.eq === d.v).id); base2(); }, series(d) { form.series = d.v; chooseMove(MOVES.find((m) => m.series === d.v).id); base2(); }, move(d) { chooseMove(d.v); base2(); }, all() { form.only = null; form.sid = null; base2(); },
-  set(d) { const v = d.k === 'tempo' || d.k === 'wait' || d.k === 'rest' ? +d.v : d.v; if (d.k in opt) { opt[d.k] = v; if (d.k === 'q') { opt.slow = false; quality(); } store.set('opt', opt); } else form[d.k] = v; base2(); },
+  set(d) { const v = d.k === 'tempo' || d.k === 'wait' || d.k === 'rest' ? +d.v : d.v; if (d.k in opt) { opt[d.k] = v; if (d.k === 'q') { opt.slow = false; quality(); } store.set('opt', opt); if (d.k === 'trk') { camera_.count(null); camSync(true); tryCam(); } } else form[d.k] = v; base2(); },
+  pad() { pad.pick(); }, padall() { pad.pick(true); }, padoff() { pad.close(); },
   inc(d) { setNum(d.k, getNum(d.k) + +d.s); }, dec(d) { setNum(d.k, getNum(d.k) - +d.s); },
   go() { const m = MOVE[form.mv]; go({ mv: m.id, kg: m.load === 'body' ? 0 : form.kg, reps: isT(m) ? form.min * 60 : form.reps, sets: isT(m) ? 1 : form.sets, sd: m.load === 'pair' ? form.sd : 'B', auto: form.auto, sid: form.sid, tempo: isT(m) ? 1 : opt.tempo }); },
   stop: stopSelf, start, finish, save() { saveSet(true); }, skip() { saveSet(false); }, other() { openPick(); }, roam,
@@ -478,7 +508,7 @@ function prompt() {
 }
 
 // ───── 每一格 ─────
-const v3 = new T.Vector3(), statusOf = (a, pr) => { if (a.s.act === 'sit') return a.s.hd?.[0] === 'dk' ? `休息中・喝${DRINKS[a.s.hd[1]]}` : '休息中'; const m = MOVE[a.s.mv]; if (!m || a.s.act === 'idle' || a.s.act === 'pick') return ''; return a.s.act === 'work' && !pr.done ? `${m.name} ${loadText(m, a.s.kg, a.s.sd)}・${isT(m) ? clock(pr.n) : `第 ${pr.cam ? pr.n : pr.n + 1} 下`}` : `${m.name}・準備中`; };
+const v3 = new T.Vector3(), statusOf = (a, pr) => { if (a.s.act === 'work' && a.s.cm && a.s.kg < 0.3 && isT(MOVE[a.s.mv])) return `跑步機・停下來了・${clock(pr.n || 0)}`; if (a.s.act === 'sit') return a.s.hd?.[0] === 'dk' ? `休息中・喝${DRINKS[a.s.hd[1]]}` : '休息中'; const m = MOVE[a.s.mv]; if (!m || a.s.act === 'idle' || a.s.act === 'pick') return ''; return a.s.act === 'work' && !pr.done ? `${m.name} ${loadText(m, a.s.kg, a.s.sd)}・${isT(m) ? clock(pr.n) : `第 ${pr.cam ? pr.n : pr.n + 1} 下`}` : `${m.name}・準備中`; };
 function simulate(dt) {
   const now = Date.now(); drive(dt); const busy = new Set();
   coachThink(now);
@@ -491,10 +521,12 @@ function hud(now) {
   camTick(now); coachTick(now);
   if (cur === 'work') {
     const pr = self.pr, m = MOVE[plan.mv], left = self.s.t0 - now, arc = 314.16, cnt = $('#cnt'), cue = $('#cue'); let n = pr.done ? plan.reps : pr.n, text = '', b = '';
-    if (isT(m) && left <= 0) { n = clock(Math.max(0, plan.reps - pr.n)); text = pr.lead ? '開始，先慢慢走' : `${plan.km.toFixed(2)} 公里`; b = pr.lead ? 'go' : ''; } else if (left > 0) { n = Math.ceil(left / 1000); text = '準備好，就位'; b = 'c' + n; } else if (pr.done) { text = '角色做完了。你做完再按下面的按鈕'; b = 'done'; } else if (pr.cam) { n = pr.n; const c = camera_.counter, up = c?.low; text = c?.warn || (pr.n >= plan.reps ? '達成！停下來就會自動結束' : opt.guide ? m.cue[['squat', 'bench'].includes(m.series) || m.id === 'bb_rdl' ? (up ? 1 : 0) : (up || !pr.n ? 0 : 1)] : ''); b = pr.n ? '' : 'go'; } else if (pr.lead) { n = 0; text = '開始'; b = 'go'; } else { const h = pr.u < 0.5 ? 0 : 1; text = opt.guide ? m.cue[h] : ''; b = pr.n + '-' + h; n = pr.n + 1; }
+    if (plan.trk && left <= 0) { n = clock(Math.max(0, plan.reps - pr.n)); text = plan.say || `${plan.km.toFixed(2)} 公里${plan.st > 9 ? `・${Math.round(plan.st)} 步` : ''}`; const t = plan.v ? `${plan.trk === 'cam' && opt.run === 'spot' ? '估計' : ''}時速 ${plan.v.toFixed(1)} 公里${plan.trk === 'ble' && pad.up ? `・坡度 ${pad.up}` : plan.trk === 'cam' ? `・每分鐘 ${Math.round(plan.spm / 5) * 5} 步` : ''}` : '暫停中', e = $('#spd'); if (e.textContent !== t) e.textContent = t; }
+    else if (isT(m) && left <= 0) { n = clock(Math.max(0, plan.reps - pr.n)); text = pr.lead ? '開始，先慢慢走' : `${plan.km.toFixed(2)} 公里`; b = pr.lead ? 'go' : ''; } else if (left > 0) { n = Math.ceil(left / 1000); text = '準備好，就位'; b = 'c' + n; } else if (pr.done) { text = '角色做完了。你做完再按下面的按鈕'; b = 'done'; } else if (pr.cam) { n = pr.n; const c = camera_.counter, up = c?.low; text = c?.warn || (pr.n >= plan.reps ? '達成！停下來就會自動結束' : opt.guide ? m.cue[['squat', 'bench'].includes(m.series) || m.id === 'bb_rdl' ? (up ? 1 : 0) : (up || !pr.n ? 0 : 1)] : ''); b = pr.n ? '' : 'go'; } else if (pr.lead) { n = 0; text = '開始'; b = 'go'; } else { const h = pr.u < 0.5 ? 0 : 1; text = opt.guide ? m.cue[h] : ''; b = pr.n + '-' + h; n = pr.n + 1; }
     cnt.textContent = n; $('#of').textContent = left > 0 ? '秒' : isT(m) ? '' : `／${plan.reps}`; cue.textContent = text; $('#arc').style.strokeDashoffset = left > 0 ? arc : arc * (1 - (pr.cam ? Math.min(1, pr.n / plan.reps) : pr.done ? 1 : (pr.n + pr.u) / plan.reps));
     if (b && b !== beat) { beat = b; beep(b === 'done' ? 990 : b === 'go' ? 880 : b[0] === 'c' ? 520 : b.endsWith('0') ? 660 : 440, b === 'done' ? 0.4 : 0.09); }
   }
+  if (cur === 'ready' && $('#padtx')) { const t = padText(), e = $('#padtx'); if (e.textContent !== t) e.textContent = t; }
   if (mode === 'rest') {
     const n = Math.floor((now - restAt) / 1000), goal = opt.rest, f = (x) => `${Math.floor(x / 60)}:${String(x % 60).padStart(2, '0')}`, over = goal && n >= goal, e = $('#rest');
     if (over && !restBeep) { restBeep = true; if ((setNo <= plan.sets || plan.q?.length) && n < goal + 3) { beep(880, 0.35); if (!coachSay('back', { post: setNo > plan.sets ? `接著${nxName(plan.q[0])}` : '' })) speak(setNo <= plan.sets ? '休息好了，下一組' : `休息好了，接著${nxName(plan.q[0])}`); } }

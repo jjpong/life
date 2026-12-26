@@ -79,3 +79,5 @@ body:not([data-view=free]) :is(#dock>.main,#roamb,#rlx,#float){display:none}
 @media(min-width:721px){#mini{width:210px}#mini .cam p{font-size:15px}}@media(max-width:720px){#mini{width:124px}#mini .cam p{font-size:13px}}
 @media(max-width:720px){#dock{gap:6px}#dock>.main{min-width:96px;padding:0 12px}#roamb,#rlx,#emo summary{padding:0 10px;font-size:15px}}
 .sitting{display:flex;align-items:baseline;justify-content:space-between;gap:12px;padding:16px 20px 0}.sitting b{font-size:19px;font-weight:800}.sitting strong{font:700 30px/1 Num,sans-serif}.sips{padding:14px 20px 18px}
+.camrow.run{display:grid;gap:10px}.pad{display:grid;gap:2px;margin:0}.pad span{color:var(--mute);font-variant-numeric:tabular-nums}
+@media(min-width:721px){#sheet[data-v=ready] footer{position:sticky;bottom:0;background:var(--paper);z-index:2}}
