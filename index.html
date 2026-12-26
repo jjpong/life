@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>生活小程式</title>
+<meta name="description" content="虛擬健身房、羽球與桌球賽事戰績">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231b252c'/%3E%3Cpath d='M9 16h14' stroke='%23fff' stroke-width='3'/%3E%3Cpath d='M9 9v14M23 9v14' stroke='%23e5483a' stroke-width='5'/%3E%3C/svg%3E">
+<style>
+:root{--bg:#dfe9e8;--card:#fff;--fg:#1b252c;--muted:#51616a;--gym:#c93427;--match:#1b6b4f;color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--bg:#121a1e;--card:#1d282e;--fg:#edf2f2;--muted:#a5b4ba;--gym:#ff8375;--match:#5fd0a6;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;background:var(--bg);color:var(--fg);font:17px/1.65 "PingFang TC","Noto Sans TC","Microsoft JhengHei",system-ui,sans-serif}
+main{max-width:1080px;margin:auto;padding:clamp(28px,7vh,80px) 20px 48px}
+h1{margin:0 0 clamp(20px,4vh,36px);font-size:clamp(32px,6vw,48px);line-height:1.2;font-weight:800}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:24px;margin:0;padding:0;list-style:none}
+.card{display:flex;flex-direction:column;height:100%;overflow:hidden;border-radius:18px;background:var(--card);color:inherit;text-decoration:none;box-shadow:0 2px 6px #1b252c1f;transition:transform .18s,box-shadow .18s}
+.card img{display:block;width:100%;height:auto;aspect-ratio:8/5;object-fit:cover}
+.text{display:flex;flex-direction:column;flex:1;padding:20px 22px 22px}
+h2{margin:0 0 6px;font-size:25px;line-height:1.3;font-weight:800}
+p{margin:0 0 16px;color:var(--muted);text-wrap:pretty}
+.go{margin-top:auto;font-weight:700;color:var(--c)}
+.card:hover{transform:translateY(-4px);box-shadow:0 12px 28px #1b252c33}
+.card:hover .go{text-decoration:underline;text-underline-offset:4px}
+.card:focus-visible{outline:4px solid var(--c);outline-offset:4px}
+@media(prefers-reduced-motion:reduce){.card{transition:none}.card:hover{transform:none}}
+</style>
+</head>
+<body>
+<main>
+<h1>生活小程式</h1>
+<ul class="cards">
+<!-- 新增程式：複製一組 <li>…</li>，改連結、圖片和文字 -->
+<li><a class="card" href="virtual-gym.html" style="--c:var(--gym)">
+<img src="img/virtual-gym.jpg" width="960" height="600" alt="">
+<div class="text"><h2>虛擬健身房</h2><p>選動作和重量，跟大家一起練。可以用鏡頭計次、請教練陪練，練完下載今天的成果。</p><span class="go">進入健身房</span></div></a></li>
+<li><a class="card" href="BWFWTT.html" style="--c:var(--match)">
+<img src="img/bwf-wtt.svg" width="960" height="600" alt="">
+<div class="text"><h2>羽球與桌球賽事戰績</h2><p>選年份和賽事，查比賽結果和進行中的比分。點台灣選手，可以看個人的全部戰績。</p><span class="go">查看戰績</span></div></a></li>
+</ul>
+</main>
+</body>
+</html>
