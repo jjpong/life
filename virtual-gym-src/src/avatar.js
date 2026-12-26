@@ -36,15 +36,27 @@ const { L1, L2, SH, THIGH, SHIN } = DIM;
 const disc = new T.CircleGeometry(0.34, 20).rotateX(-Math.PI / 2), shade = new T.MeshBasicMaterial({ color: '#0b1418', transparent: true, opacity: 0.28, depthWrite: false });
 const bandMat = lam('#d9661f'), beltMat = lam('#39434a');
 
+// 整個人併成一個網格，頭、身體、每段手腳各當一根骨頭：一個人只要畫一次，人多才跑得動
+const bodyMat = new T.MeshLambertMaterial({ vertexColors: true });
+function bake(root, list, bones) {
+  const pos = [], nor = [], col = [], si = [], sw = [], ix = [], v = new T.Vector3(), n3 = new T.Matrix3(), m = new T.Matrix4();
+  for (const { o, bone } of list) {
+    m.identity(); if (o.parent !== root) { o.updateMatrix(); m.copy(o.matrix); } n3.getNormalMatrix(m); const p = o.geometry.attributes.position, q = o.geometry.attributes.normal, c = o.material.color, base = pos.length / 3, b = bones.indexOf(bone);
+    for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i).applyMatrix4(m); pos.push(v.x, v.y, v.z); v.fromBufferAttribute(q, i).applyMatrix3(n3).normalize(); nor.push(v.x, v.y, v.z); col.push(c.r, c.g, c.b); si.push(b, 0, 0, 0); sw.push(1, 0, 0, 0); }
+    const x = o.geometry.index; if (x) for (let i = 0; i < x.count; i++) ix.push(base + x.getX(i)); else for (let i = 0; i < p.count; i++) ix.push(base + i); o.geometry.dispose();
+  }
+  const g = new T.BufferGeometry(); for (const [k, a] of [['position', pos], ['normal', nor], ['color', col]]) g.setAttribute(k, new T.Float32BufferAttribute(a, 3)); g.setAttribute('skinIndex', new T.Uint16BufferAttribute(si, 4)); g.setAttribute('skinWeight', new T.Float32BufferAttribute(sw, 4)); g.setIndex(ix); return g;
+}
+
 export class Avatar {
   constructor(look, cast = true) { this.cast = cast; this.g = new T.Group(); this.parts = {}; this.items = []; this.itemKey = ''; this.setLook(look); }
   setLook(l) {
     this.look = l = cleanLook(l);
-    for (const c of [...this.g.children]) if (!this.items.includes(c)) { this.g.remove(c); c.traverse((o) => o.isMesh && ![disc].includes(o.geometry) && o.geometry.dispose()); }
+    this.dispose(); for (const c of [...this.g.children]) if (!this.items.includes(c)) this.g.remove(c);
     const vis = this.parts.shadow?.visible ?? true, k = [0.92, 1, 1.13][l.build], f = l.body === 0, m = l.body === 1, sw = (f ? 0.162 : m ? 0.192 : 0.178) * (1 + (k - 1) * 0.6);
     this.sw = sw;
     const mt = { skin: lam(LOOK.skin[l.skin]), top: lam(LOOK.topColor[l.topColor]), bot: lam(LOOK.bottomColor[l.bottomColor]), shoe: lam(LOOK.shoeColor[l.shoeColor]), hair: lam(LOOK.hairColor[l.hairColor]), dark: lam('#23201f'), sole: lam('#f3f5f5'), lip: lam(new T.Color(LOOK.skin[l.skin]).multiplyScalar(0.62)) };
-    const P = this.parts = {}, mesh = (n, g, mat, to = this.g) => { const o = new T.Mesh(g, mat); o.castShadow = this.cast; to.add(o); if (n) P[n] = o; return o; };
+    const all = [], P = this.parts = {}, mesh = (n, g, mat, to = this.g) => { const o = new T.Mesh(g, mat); to.add(o); if (n) P[n] = o; all.push(o); return o; };
     P.shadow = new T.Mesh(disc, shade); P.shadow.renderOrder = 1; P.shadow.visible = vis; this.g.add(P.shadow);
     // 軀幹：上衣下襬蓋過褲頭，怎麼動都不會露出肚子
     const torso = P.torso = new T.Group(); this.g.add(torso);
@@ -74,12 +86,17 @@ export class Avatar {
       mesh(s + 'th', cap(lg * 1.14, lg * 0.86, THIGH), mt.bot);
       if (l.bottom === 1) { mesh(s + 'kn', cap(lg * 0.87, lg * 0.98, 0.075, true, false), mt.bot); mesh(s + 'sh', cap(lg * 0.74, lg * 0.52, SHIN), mt.skin); mesh(s + 'so', cap(lg * 0.6, lg * 0.6, 0.1), mt.sole); }
       else mesh(s + 'sh', cap(lg * 0.88, lg * 0.7, SHIN - 0.015), mt.bot);
-      if (s === 'r') { const t = mesh('tm', cap(0.017, 0.015, 0.075), mt.skin); t.visible = false; }
+      if (s === 'r') { const t = mesh('tm', cap(0.017, 0.015, 0.075), mt.skin); t.name = 'tm'; }
       const ft = P[s + 'ft'] = new T.Group(); this.g.add(ft);
       mesh('', loft([[-0.058, 0.044, 0.125, 0.045], [-0.03, 0.05, 0.13, 0.045], [0.0, 0.045, 0.09, 0.015], [0.03, 0.043, 0.056, -0.012]], 14), mt.shoe, ft);
       mesh('', loft([[-0.078, 0.046, 0.13, 0.045], [-0.054, 0.052, 0.136, 0.045]], 14), mt.sole, ft);
     }
+    // 併起來：原本的零件只留下位置，拿來當骨頭
+    const list = all.map((o) => ({ o, bone: o.parent === this.g ? o : o.parent })), bones = [...new Set(list.map((x) => x.bone))], g = bake(this.g, list, bones);
+    for (const { o } of list) if (o.parent !== this.g) o.parent.remove(o); const real = bones.map((b) => { const e = new T.Object3D(); this.g.remove(b); this.g.add(e); for (const k in P) if (P[k] === b) P[k] = e; return e; });
+    const body = this.body = new T.SkinnedMesh(g, bodyMat); body.castShadow = this.cast; body.boundingSphere = new T.Sphere(new T.Vector3(0, 1.1, 0), 1.7); this.g.add(body); body.bind(new T.Skeleton(real, real.map(() => new T.Matrix4())), new T.Matrix4());
   }
+  dispose() { if (this.body) { this.body.geometry.dispose(); this.body.skeleton.dispose(); this.body = null; } }
   hair(h, mt, head, mesh) {
     const put = (g, x, y, z, mat = mt.hair) => { const o = mesh('', g, mat, head); o.position.set(x, y, z); return o; };
     const shell = (r, cut, tilt, sz = 1.06) => put(new T.SphereGeometry(r, 18, 10, 0, Math.PI * 2, 0, cut).scale(1, 1.12, sz).rotateX(-tilt), 0, 0.022, -0.004);
@@ -130,7 +147,7 @@ export class Avatar {
       if (P[q + 'so']) { P[q + 'so'].position.copy(B); P[q + 'so'].rotation.set(0, 0, 0); }
       const ft = P[q + 'ft']; ft.position.copy(B); ft.rotation.set(p[q + 't'], d * 0.18, 0, 'YXZ'); hand['k' + q] = C.clone();
     }
-    P.tm.visible = p.thumb > 0.5; if (P.tm.visible) { P.tm.position.copy(hand.r); P.tm.position.y += 0.025; }
+    const tm = p.thumb > 0.5; P.tm.scale.setScalar(tm ? 1 : 0); if (tm) { P.tm.position.copy(hand.r); P.tm.position.y += 0.025; }
     const it = this.it, I = this.items; if (!it) return;
     if (it.eq === 'bb') { A.addVectors(hand.l, hand.r).multiplyScalar(0.5); if (rack) A.lerpVectors(B.set(...rack), A.clone(), k); I[0].position.copy(A); }
     else if (it.eq === 'db' || it.eq === 'kb') {

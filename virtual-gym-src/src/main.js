@@ -55,7 +55,7 @@ function size() { const w = innerWidth, h = innerHeight; renderer.setSize(w, h, 
 const actors = new Map();                               // id → Actor
 const blank = (n, lk, x, z) => ({ n, lk, x, z, r: 0, act: 'idle', mv: null, sid: null, sd: 'B', hd: null, kg: 0, tg: 10, tp: 3, t0: 0, ct: 0, au: false, cm: false, cn: 0, ph: 0, em: null });
 const add = (id, s, o = {}) => { const a = Object.assign(new Actor(s, Date.now(), !!(o.self || o.coach)), { id, ...o }); a.av.parts.shadow.visible = low || !a.av.cast; actors.set(id, a); scene.add(a.g); const l = document.createElement('div'); l.className = 'tag' + (o.coach ? ' coach' : o.npc ? ' npc' : '') + (o.self ? ' self' : ''); l.innerHTML = '<i></i><b></b><span></span>'; $('#tags').append(l); a.tag = l; return a; };
-const drop = (id) => { const a = actors.get(id); if (!a) return; a.job = -1; scene.remove(a.g); a.tag.remove(); actors.delete(id); head(); };
+const drop = (id) => { const a = actors.get(id); if (!a) return; a.job = -1; scene.remove(a.g); a.av.dispose(); a.tag.remove(); actors.delete(id); head(); };
 const self = add('me', blank(cleanName(me.name || '我'), me.look, SPAWN[0], SPAWN[1]), { self: true }); self.tag.hidden = true;
 let room = '大廳', link = '', net = null, mode = 'enter', plan = null, setNo = 1, res = null, startAt = 0, restAt = 0;
 
@@ -165,7 +165,11 @@ function camSync(retry) {                                // 需要時才開鏡�
 }
 const mini = () => { const e = $('#mini'), on = camOn() || camera_.state === 'load', s = $('#sheet .slot'); e.hidden = !on || !!s; if (on && !s && camera_.box.parentNode !== e) { e.append(camera_.box); if (camera_.st) camera_.video.play().catch(() => {}); } };
 const gesture = new Gesture(), emoText = () => { $('#gest').checked = opt.gest; for (const b of document.querySelectorAll('#emo [data-a=emote]')) b.innerHTML = EMOTES[b.dataset.v] + (opt.gest ? `<small>${HOWTO[b.dataset.v]}</small>` : ''); };
-camera_.onPose = (p, t) => { if (!opt.gest || (mode !== 'free' && mode !== 'rest')) return gesture.reset(); const g = gesture.push(p, t); if (g !== null) { emote(g); toast(`看到你比：${EMOTES[g]}`); } };
+camera_.onPose = (p, t) => {                             // 自由走動、就位還沒開始、組間休息時才認；回傳小畫面上的提示
+  if (!opt.gest || !['free', 'ready', 'rest'].includes(mode)) return void gesture.reset(); const g = gesture.push(p, t); if (g !== null) { emote(g); toast(`看到你比：${EMOTES[g]}`); beep(990, 0.12); gotG = { t: Date.now(), m: `收到：${EMOTES[g]}` }; }
+  return Date.now() - gotG.t < 1800 ? gotG.m : gesture.msg || '可以比動作了';
+};
+let gotG = { t: 0, m: '' };
 let zoomed = null, zoomT = 0;
 function emote(i) { self.s.em = [i, Date.now()]; if (mode !== 'free' || self.path.length || self.drive || self.s.act !== 'idle') return; self.r = cv.yaw;   // 轉過來面對畫面，鏡頭靠近一點看
   const back = zoomed || goal; zoomed = back; const near = goal = { ...goal, pitch: 0.14, dist: innerWidth > innerHeight ? 3.6 : 4.8, h: 1.15 }; clearTimeout(zoomT); zoomT = setTimeout(() => { if (goal === near) goal = { ...back, yaw: goal.yaw }; zoomed = null; }, 3200); }

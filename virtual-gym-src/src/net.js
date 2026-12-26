@@ -22,7 +22,7 @@ export class LocalNet {
       if (!m || typeof m.id !== 'string' || m.id === this.id) return;
       if (m.t === 'bye') { this.seen.delete(m.id); onLeave(m.id); return; }
       if (m.t === 'hi') this.resend = true;
-      const s = cleanState(m.s); if (!s || (!this.seen.has(m.id) && this.seen.size >= 30)) return;
+      const s = cleanState(m.s); if (!s || (!this.seen.has(m.id) && this.seen.size >= 40)) return;
       this.seen.set(m.id, Date.now()); onState(m.id, s);
     };
     addEventListener('pagehide', this.bye = () => this.ch.postMessage({ t: 'bye', id: this.id }));

@@ -76,3 +76,4 @@ body:not([data-view=free]) :is(#dock>.main,#roamb,#float){display:none}
 .cos{display:grid;gap:6px}.cos button{display:grid;gap:2px;text-align:left;padding:11px 16px}.cos span{font-size:14px;font-weight:500;opacity:.78}.cos [aria-pressed=true]{background:var(--ink)!important;color:#fff}
 #sheet .n.clk{padding-top:0;align-items:center}#sheet .n.clk b{font-size:36px}@media(min-width:721px){#sheet .n.clk b{font-size:52px}}.tag i:not(:empty){white-space:normal;max-width:240px;width:max-content;font-size:17px;line-height:1.3}.tag.coach b{background:#87539b}
 @media(max-width:720px){#sheet[data-v=work]:has(.next){grid-template-areas:"w p" "w c" "s s" "f f"}[data-v=work] .next{grid-area:s;padding:4px 18px 12px}}.sum{flex-wrap:wrap;gap:6px 22px}.sum span{white-space:nowrap}
+@media(min-width:721px){#mini{width:210px}#mini .cam p{font-size:15px}}@media(max-width:720px){#mini{width:124px}#mini .cam p{font-size:13px}}
