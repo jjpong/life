@@ -28,16 +28,18 @@ export class Pad {
   async link(run, quiet) {
     if (!quiet) this.set('load', '連線中'); let why = '';
     try {
-      for (let n = 0; n < 3; n++) {                      // 剛連上時常常還沒準備好，多試幾次
-        if (n) await wait(900); if (run !== this.run) return; let g; try { g = await this.dev.gatt.connect(); } catch (e) { why = e.message; continue; } if (run !== this.run) return;
-        const ok = await this.listen(run, g).catch((e) => { why = e.message; return false; }); if (run !== this.run) return; if (ok) { this.name = this.dev.name || '跑步機'; this.scan(g, 0).catch(() => {}); this.set('on'); return; }
+      const log = []; this.report = '';
+      for (let n = 0; n < 5; n++) {                      // Windows 常常第一次連不上，或剛連上就斷：完全斷開、等久一點再連
+        if (n) { try { this.dev.gatt.disconnect(); } catch { /* 沒連著 */ } if (!quiet) this.set('load', `連線中，第 ${n + 1} 次`); await wait(700 + n * 800); } if (run !== this.run) return; let g; const t = Date.now();
+        try { g = await this.dev.gatt.connect(); await wait(300); } catch (e) { why = `${e.name}：${e.message}`; log.push(`第 ${n + 1} 次 ${((Date.now() - t) / 1000).toFixed(1)} 秒，連線失敗，${why}`); continue; } if (run !== this.run) return;
+        const ok = await this.listen(run, g).catch((e) => { why = `${e.name}：${e.message}`; return false; }); if (run !== this.run) return; log.push(`第 ${n + 1} 次 ${((Date.now() - t) / 1000).toFixed(1)} 秒，連上了，${ok ? '有時速資料' : `沒有時速資料，${why}`}`); if (ok) { this.name = this.dev.name || '跑步機'; this.scan(g, 0).catch(() => {}); this.set('on'); return; }
       }
-      if (quiet) throw new Error(why); if (!this.dev.gatt.connected) { this.report = `裝置：${this.dev.name || '沒有名稱'}\n連不上：${why}`; throw new Error(why); }
-      this.set('load', '沒收到時速，檢查這台提供哪些資料'); const k = await this.scan(this.dev.gatt, 5000, why); if (run !== this.run) return; const m = k ? '連上了，但沒有找到時速資料。請把下面的檢查資料貼給開發者' : '這個裝置沒有運動資料，可能是跑步機的藍牙喇叭。請改選另一個'; this.close(); this.set('error', m);
-    } catch (e) { if (run !== this.run) return; if (quiet) throw e; this.close(); this.set('error', '連不上。先關掉 FitShow、Zwift 這類 App，跑步機重新開機，再試一次'); }
+      if (quiet) throw new Error(why); if (!this.dev.gatt.connected) { this.report = `裝置：${this.dev.name || '沒有名稱'}\n${log.join('\n')}\n${navigator.userAgent}`; throw new Error(why); }
+      this.set('load', '沒收到時速，檢查這台提供哪些資料'); const k = await this.scan(this.dev.gatt, 5000, log.join('\n')); if (run !== this.run) return; const m = k ? '連上了，但沒有找到時速資料。請把下面的檢查資料貼給開發者' : '這個裝置沒有運動資料，可能是跑步機的藍牙喇叭。請改選另一個'; this.close(); this.set('error', m);
+    } catch (e) { if (run !== this.run) return; if (quiet) throw e; this.close(); this.set('error', '一直連不上。照下面的步驟檢查後再試一次'); }
   }
   async listen(run, g) {
-    const s = {}; clearInterval(this.poll); this.asking = false; this.ftms = 0; for (const id of [...ASK, 0xffe0, 0xae00]) s[id] = await g.getPrimaryService(id).catch(() => null);
+    const s = {}; clearInterval(this.poll); this.asking = false; this.ftms = 0; for (const id of [...ASK, 0xffe0, 0xae00]) s[id] = await g.getPrimaryService(id).catch((e) => { if (e.name === 'NetworkError' || !g.connected) throw e; return null; });   // 斷線不能當成「沒有這個服務」
     const hear = async (sv, ch, read, k) => { const c = await sv.getCharacteristic(ch); c.addEventListener('characteristicvaluechanged', (e) => run === this.run && this.got(read(e.target.value), k)); await c.startNotifications(); return true; };
     let ok = false; if (s[FTMS]) for (const [ch, f] of [[0x2acd, readFtms], [0x2ad2, readBike], [0x2ace, readCross]]) if (!ok) ok = await hear(s[FTMS], ch, f, 'ftms').catch(() => false);
     for (const [sv, out, inn] of [[FS, 0xfff2, 0xfff1], [0xffe0, 0xffe1, 0xffe4], [0xae00, 0xae01, 0xae02]]) {   // FitShow 格式。後兩種別的廠商也在用，名稱對才問

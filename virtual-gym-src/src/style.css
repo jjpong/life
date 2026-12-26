@@ -82,3 +82,4 @@ body:not([data-view=free]) :is(#dock>.main,#roamb,#rlx,#float){display:none}
 .camrow.run{display:grid;gap:10px}.pad{display:grid;gap:2px;margin:0}.pad span{color:var(--mute);font-variant-numeric:tabular-nums}
 @media(min-width:721px){#sheet[data-v=ready] footer{position:sticky;bottom:0;background:var(--paper);z-index:2}}
 .rep pre{margin:8px 0;padding:10px 12px;border-radius:10px;background:var(--fill);font:13px/1.5 ui-monospace,Menlo,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;max-height:180px;overflow:auto;user-select:text}
+.fix{margin:0;padding-left:1.4em;display:grid;gap:4px;font-size:15px;line-height:1.5}
